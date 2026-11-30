@@ -50,12 +50,14 @@ model and a SHA-256 of the serial.
 
 Official builds get a short-lived API key from vrSrc and send it only to
 vrSrc's own mirror (`https://go.srcdl1.xyz`). Other mirrors you add never see
-it. Your own builds can't get a key, so that mirror refuses them.
+it. Without a key the app doesn't contact that mirror at all, so your own
+builds can't use it.
 
 ## Running
 
 - `adb`, on `PATH` or set in Settings. If it's missing, the app offers to
-  download Platform-Tools from Google.
+  download Platform-Tools from Google and checks it against the size and SHA-1
+  in Google's SDK repository.
 - `rclone` for mirrors. If it's missing, the app offers to download the
   official build and checks its SHA-256.
 - Windows: Meta's Quest ADB driver.

@@ -65,6 +65,8 @@ struct State {
 	key: Option<CachedKey>,
 	/// The mirror refused the cached key.
 	stale: bool,
+	/// The last refused key; each key may skip the wait between requests once.
+	refused: Option<String>,
 	next_try: Option<Instant>,
 	/// Cleared by a success.
 	last_error: Option<String>,
@@ -166,12 +168,27 @@ impl MirrorKeys {
 		}
 	}
 
-	/// The mirror answered 403 to `key`: ask for a new one next time.
+	/// The mirror answered 403 to `key`: the next call asks for a new one
+	/// right away, without the usual wait.
 	pub async fn refused(&self, key: &str) {
 		let Some(inner) = &self.0 else { return };
 		let mut state = inner.state.lock().await;
-		if state.key.as_ref().is_some_and(|k| k.api_key == key) {
-			state.stale = true;
+		if !state.key.as_ref().is_some_and(|k| k.api_key == key) {
+			return;
+		}
+		state.stale = true;
+		if state.refused.as_deref() != Some(key) {
+			state.refused = Some(key.to_owned());
+			state.next_try = None;
+		}
+	}
+
+	/// Why there is no key for `mirror`, for an error instead of a request.
+	pub async fn missing_reason(&self, mirror: &Mirror) -> String {
+		match self.status_for(mirror).await {
+			KeyStatus::NotInBuild => rust_i18n::t!("err.key_not_in_build").into_owned(),
+			KeyStatus::Failed(error) => rust_i18n::t!("err.key_failed", error = error).into_owned(),
+			_ => rust_i18n::t!("err.key_missing").into_owned(),
 		}
 	}
 
@@ -219,7 +236,7 @@ impl MirrorKeys {
 		state
 			.key
 			.as_ref()
-			.filter(|k| unix_now() < k.expires_at)
+			.filter(|k| !state.stale && unix_now() < k.expires_at)
 			.map(|k| k.api_key.clone())
 	}
 }
@@ -250,7 +267,7 @@ impl State {
 		let written = file
 			.parent()
 			.map_or(Ok(()), std::fs::create_dir_all)
-			.and_then(|()| std::fs::write(file, text));
+			.and_then(|()| crate::settings::write_private(file, text.as_bytes()));
 		if let Err(e) = written {
 			tracing::warn!("couldn't save {}: {e}", file.display());
 		}
@@ -537,11 +554,37 @@ mod tests {
 		keys.refused("other").await;
 		assert_eq!(keys.current().await.as_deref(), Some("old"));
 		let inner = keys.0.as_ref().unwrap();
-		inner.state.lock().await.next_try = Some(Instant::now() + Duration::from_secs(600));
+		let later = Instant::now() + Duration::from_secs(600);
+		inner.state.lock().await.next_try = Some(later);
 		keys.refused("old").await;
-		assert!(inner.state.lock().await.stale);
-		// Inside the wait no request goes out and the unexpired key stays.
-		assert_eq!(keys.current().await.as_deref(), Some("old"));
+		{
+			let state = inner.state.lock().await;
+			assert!(state.stale);
+			assert_eq!(state.next_try, None, "a 403 skips the wait");
+		}
+		inner.state.lock().await.next_try = Some(later);
+		keys.refused("old").await;
+		assert_eq!(
+			inner.state.lock().await.next_try,
+			Some(later),
+			"the same key skips the wait only once"
+		);
+		// Inside the wait no request goes out, and the refused key isn't sent again.
+		assert_eq!(keys.current().await, None);
 		assert_eq!(inner.state.lock().await.install_id, "abcdefgh12");
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn cache_is_private() {
+		use std::os::unix::fs::PermissionsExt;
+		let dir = tempfile::tempdir().unwrap();
+		let file = dir.path().join("key.json");
+		std::fs::write(&file, "{}").unwrap();
+		std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+		let mut state = State::default();
+		state.load(Some(&file));
+		let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+		assert_eq!(mode & 0o777, 0o600);
 	}
 }

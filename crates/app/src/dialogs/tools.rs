@@ -8,7 +8,7 @@ use gpui_kit::*;
 use quest_sideloader_core::{Command, Engine, platform_tools, rclone_tool};
 
 pub fn open_adb(engine: Rc<Engine>, window: &mut Window, cx: &mut App) {
-	let can_install = platform_tools::download_url().is_some();
+	let can_install = platform_tools::supported();
 	window.open_dialog(cx, move |dialog, _, cx| {
 		let muted = cx.theme().muted_foreground;
 		let mut body = v_flex()

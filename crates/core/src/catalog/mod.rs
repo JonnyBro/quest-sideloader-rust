@@ -49,6 +49,10 @@ pub enum CatalogError {
 	#[error("{}", rust_i18n::t!("err.no_game_list"))]
 	NoGameList,
 
+	/// The mirror only works with a key and there is none, so it wasn't asked.
+	#[error("{0}")]
+	NoKey(String),
+
 	#[error(transparent)]
 	BadList(#[from] BadHeader),
 }
