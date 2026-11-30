@@ -491,6 +491,18 @@ err.adb_stream_broken:
   en: "the connection to adb broke off while the APK was being sent: %{error}"
   ru: "соединение с adb оборвалось во время передачи APK: %{error}"
   uk: "з'єднання з adb обірвалося під час передавання APK: %{error}"
+err.key_not_in_build:
+  en: "this mirror needs an API key, and only official builds can get one"
+  ru: "этому зеркалу нужен API-ключ, а получить его могут только официальные сборки"
+  uk: "цьому дзеркалу потрібен API-ключ, а отримати його можуть лише офіційні збірки"
+err.key_failed:
+  en: "this mirror needs an API key, and getting one failed: %{error}"
+  ru: "этому зеркалу нужен API-ключ, а получить его не удалось: %{error}"
+  uk: "цьому дзеркалу потрібен API-ключ, а отримати його не вдалося: %{error}"
+err.key_missing:
+  en: "this mirror needs an API key, and there is none yet; try again in a minute"
+  ru: "этому зеркалу нужен API-ключ, а его пока нет; попробуйте через минуту"
+  uk: "цьому дзеркалу потрібен API-ключ, а його поки немає; спробуйте за хвилину"
 err.adb_timeout:
   en: "adb request timed out"
   ru: "adb не ответил вовремя"
@@ -755,6 +767,14 @@ pt.unsupported:
   en: "Google doesn't publish adb for this system; install it yourself"
   ru: "Google не выпускает adb для этой системы; установите его сами"
   uk: "Google не випускає adb для цієї системи; встановіть його самі"
+pt.not_listed:
+  en: "Google's SDK repository doesn't list platform-tools for this system"
+  ru: "в репозитории SDK от Google нет platform-tools для этой системы"
+  uk: "у репозиторії SDK від Google немає platform-tools для цієї системи"
+pt.bad_sum:
+  en: "%{file} doesn't match the size and checksum Google lists for it, so the app deleted it"
+  ru: "%{file} не совпадает с размером и контрольной суммой, указанными у Google, поэтому приложение его удалило"
+  uk: "%{file} не збігається з розміром і контрольною сумою, вказаними в Google, тому застосунок його видалив"
 pt.no_adb:
   en: "the downloaded package has no adb in it"
   ru: "в скачанном пакете нет adb"

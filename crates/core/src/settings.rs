@@ -343,7 +343,11 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 	options.write(true).create(true).truncate(true);
 	#[cfg(unix)]
 	std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-	std::io::Write::write_all(&mut options.open(path)?, bytes)
+	let mut file = options.open(path)?;
+	// `mode` only applies to a new file; an older one may be readable by all.
+	#[cfg(unix)]
+	file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+	std::io::Write::write_all(&mut file, bytes)
 }
 
 #[cfg(test)]

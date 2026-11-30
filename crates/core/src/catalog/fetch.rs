@@ -111,8 +111,10 @@ impl Fetcher {
 	async fn record<T>(&self, mirror: &Mirror, result: &Result<T, CatalogError>) {
 		let error = match result {
 			Ok(_) => None,
-			// Problems on this computer, not the mirror's.
-			Err(CatalogError::RcloneNotFound(_) | CatalogError::Io { .. }) => return,
+			// Not the mirror's answer: problems on this computer, or no request at all.
+			Err(
+				CatalogError::RcloneNotFound(_) | CatalogError::Io { .. } | CatalogError::NoKey(_),
+			) => return,
 			Err(e) => Some(e.to_string()),
 		};
 		let key = self.keys.status_for(mirror).await;
@@ -164,7 +166,7 @@ impl Fetcher {
 				.args(self.rclone_bwlimit(concurrent));
 			command
 		};
-		let key = self.keys.key_for(mirror).await;
+		let key = self.key_or_stop(mirror).await?;
 		let result = self
 			.run_rclone(copy(key.as_deref()), progress)
 			.await
@@ -178,6 +180,21 @@ impl Fetcher {
 		};
 		self.record(mirror, &result).await;
 		result
+	}
+
+	/// vrSrc's mirror refuses requests without a key, so it isn't contacted
+	/// until there is one.
+	async fn key_or_stop(&self, mirror: &Mirror) -> Result<Option<String>, CatalogError> {
+		if !self.keys.is_key_mirror(mirror) {
+			return Ok(None);
+		}
+		match self.keys.key_for(mirror).await {
+			Some(key) => Ok(Some(key)),
+			None => {
+				self.announce_health(mirror).await;
+				Err(CatalogError::NoKey(self.keys.missing_reason(mirror).await))
+			}
+		}
 	}
 
 	/// After a 403 to a key: a different key to try once, if there is one.
@@ -226,7 +243,7 @@ impl Fetcher {
 			MirrorKind::Http { .. } => release_hash(release_name),
 			MirrorKind::Rclone { .. } => release_name.to_owned(),
 		};
-		let key = self.keys.key_for(mirror).await;
+		let key = self.key_or_stop(mirror).await?;
 		let result = self.lsjson(&at, &folder, key.as_deref()).await;
 		let result = match self.renewed_key(mirror, key, &result).await {
 			Some(fresh) => self.lsjson(&at, &folder, Some(&fresh)).await,
@@ -659,6 +676,27 @@ pub(crate) mod tests {
 
 	/// Where an rclone remote points isn't known, so it never gets the key;
 	/// skipped when rclone isn't installed.
+	#[tokio::test]
+	async fn key_mirror_is_not_contacted_without_a_key() {
+		let fetcher = Fetcher::new(Some("/nonexistent/rclone".into())).unwrap();
+		let mirror = Mirror {
+			id: "v".into(),
+			name: "v".into(),
+			kind: MirrorKind::Http {
+				base_uri: "https://go.srcdl1.xyz/".into(),
+			},
+			password: "aGk=".into(),
+		};
+		let dir = tempfile::tempdir().unwrap();
+		let result = fetcher
+			.download_file(&mirror, "meta.7z", &dir.path().join("m"), &|_, _| {}, 1)
+			.await;
+		// Running rclone would have failed with RcloneNotFound instead.
+		assert!(matches!(result, Err(CatalogError::NoKey(_))), "{result:?}");
+		let listed = fetcher.list_release(&mirror, "Game v1").await;
+		assert!(matches!(listed, Err(CatalogError::NoKey(_))), "{listed:?}");
+	}
+
 	#[tokio::test]
 	async fn rclone_remote_never_gets_the_key() {
 		if std::process::Command::new("rclone")
