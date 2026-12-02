@@ -555,6 +555,19 @@ pub(super) async fn run(
 				package,
 				name,
 			} => state.start_contribution(serial, package, name),
+			Command::SaveApp { serial, app, dest } => {
+				let id = state.new_task_id();
+				let entry = save_app::spawn(save_app::SaveApp {
+					id,
+					device: state.adb.device(serial),
+					package: app.package,
+					name: app.name,
+					version_code: app.version_code,
+					dest,
+					sink: state.sink.clone(),
+				});
+				state.tasks.insert(id, entry);
+			}
 			Command::SyncCatalog => {
 				let mirror = state.settings.active_mirror().cloned();
 				state.library.sync(mirror);

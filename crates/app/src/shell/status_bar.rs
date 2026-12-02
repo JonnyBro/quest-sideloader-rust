@@ -89,7 +89,7 @@ impl Shell {
 							.get(&device.serial)
 							.and_then(|d| d.battery_temperature)
 						{
-							text.push_str(&format!("  {temp:.0}C"));
+							text.push_str(&format!("  {temp:.0} °C"));
 						}
 						left = left.child(sep()).child(
 							h_flex()
@@ -139,7 +139,7 @@ impl Shell {
 		}
 		if let Some(adb) = &self.adb {
 			let text = match adb {
-				AdbStatus::Running { version } => format!("adb {version}"),
+				AdbStatus::Running { .. } => "adb".to_owned(),
 				AdbStatus::Starting => t!("adb.starting").into_owned(),
 				AdbStatus::Unavailable(_) | AdbStatus::Missing(_) => t!("adb.down").into_owned(),
 			};
@@ -155,6 +155,17 @@ impl Shell {
 								tools::open_adb(this.engine.clone(), window, cx)
 							}))
 					})
+					.when_some(
+						match adb {
+							AdbStatus::Running { version } => {
+								Some(t!("dev.running", version = version).into_owned())
+							}
+							_ => None,
+						},
+						|d, tip| {
+							d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+						},
+					)
 					.child(text),
 			);
 		}

@@ -262,10 +262,10 @@ impl HeadsetView {
 				}
 			}
 			if let Some(temp) = d.battery_temperature {
-				power.push((t!("hs.battery_temp").into(), format!("{temp:.0}C"), true));
+				power.push((t!("hs.battery_temp").into(), format!("{temp:.0} °C"), true));
 			}
 			if let Some(temp) = d.soc_temperature {
-				power.push((t!("hs.soc_temp").into(), format!("{temp:.0}C"), true));
+				power.push((t!("hs.soc_temp").into(), format!("{temp:.0} °C"), true));
 			}
 
 			match &d.wifi {

@@ -177,6 +177,8 @@ pub fn parse_stat_times(text: &str) -> std::collections::HashMap<String, u64> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceInfo {
+	/// The hardware serial, the same over USB and Wi-Fi.
+	pub serial: String,
 	pub model: String,
 	pub android_version: String,
 	pub battery: Option<Battery>,

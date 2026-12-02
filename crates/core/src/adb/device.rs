@@ -486,7 +486,8 @@ impl Device {
 	}
 
 	pub async fn info(&self) -> Result<DeviceInfo, AdbError> {
-		let (model, android_version, battery, storage, packages) = tokio::try_join!(
+		let (serial, model, android_version, battery, storage, packages) = tokio::try_join!(
+			self.getprop("ro.serialno"),
 			self.getprop("ro.product.model"),
 			self.getprop("ro.build.version.release"),
 			self.shell_ok("dumpsys battery"),
@@ -494,6 +495,7 @@ impl Device {
 			self.third_party_packages(),
 		)?;
 		Ok(DeviceInfo {
+			serial,
 			model,
 			android_version,
 			battery: parse_battery(&battery),

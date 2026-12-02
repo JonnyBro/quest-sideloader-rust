@@ -324,7 +324,7 @@ impl Render for InspectorView {
 			})
 			.child(
 				Button::new("open-apk")
-					.label(t!("rn.add_apk"))
+					.label(t!("ins.open_apk"))
 					.icon(Icon::new(IconName::File))
 					.small()
 					.outline()
@@ -332,7 +332,7 @@ impl Render for InspectorView {
 			)
 			.child(
 				Button::new("open-folder")
-					.label(t!("rn.add_folder"))
+					.label(t!("ins.open_folder"))
 					.icon(Icon::new(IconName::FolderOpen))
 					.small()
 					.outline()

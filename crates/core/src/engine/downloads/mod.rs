@@ -125,7 +125,7 @@ fn finish(job: &Job, deps: &Deps, tracker: &Tracker, result: Result<Option<PathB
 }
 
 /// Folder name for a release; replaces characters Windows doesn't allow.
-fn folder_name(release_name: &str) -> String {
+pub(super) fn folder_name(release_name: &str) -> String {
 	let cleaned: String = release_name
 		.chars()
 		.map(|c| {

@@ -818,18 +818,20 @@ impl Render for RenameView {
 			.child(div().text_xl().child(t!("rn.heading").into_owned()))
 			.child(div().flex_1())
 			.child(
-				Button::new("add-folder")
-					.label(t!("rn.add_folder"))
-					.small()
-					.outline()
-					.on_click(cx.listener(|this, _, window, cx| this.pick(true, window, cx))),
-			)
-			.child(
 				Button::new("add-apk")
 					.label(t!("rn.add_apk"))
+					.icon(Icon::new(IconName::File))
 					.small()
 					.outline()
 					.on_click(cx.listener(|this, _, window, cx| this.pick(false, window, cx))),
+			)
+			.child(
+				Button::new("add-folder")
+					.label(t!("rn.add_folder"))
+					.icon(Icon::new(IconName::FolderOpen))
+					.small()
+					.outline()
+					.on_click(cx.listener(|this, _, window, cx| this.pick(true, window, cx))),
 			);
 		let body = if self.items.is_empty() {
 			v_flex()

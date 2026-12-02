@@ -12,6 +12,7 @@ mod library;
 mod messages;
 mod rename;
 mod run;
+mod save_app;
 mod state;
 mod task;
 

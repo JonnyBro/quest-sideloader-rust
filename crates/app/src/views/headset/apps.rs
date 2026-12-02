@@ -241,6 +241,15 @@ impl HeadsetView {
 						)
 					})
 					.child(self.app_menu(ix, &row.app, cx.entity().downgrade()))
+					.context_menu({
+						let (engine, app, this) = (
+							self.engine.clone(),
+							row.app.clone(),
+							cx.entity().downgrade(),
+						);
+						let serial = self.serial.clone().unwrap_or_default();
+						move |menu, _, _| app_menu_items(menu, &engine, &serial, &app, this.clone())
+					})
 					.into_any_element()
 			})
 			.collect()
@@ -252,55 +261,15 @@ impl HeadsetView {
 		app: &AppInfo,
 		this: WeakEntity<Self>,
 	) -> impl IntoElement {
-		let engine = self.engine.clone();
+		let (engine, app) = (self.engine.clone(), app.clone());
 		let serial = self.serial.clone().unwrap_or_default();
-		let app = app.clone();
 		Button::new(("app-menu", ix))
 			.icon(Icon::from(AppIcon::Dots))
 			.ghost()
 			.small()
 			.w(px(MENU_W))
 			.dropdown_menu(move |menu, _, _| {
-				let launch = Command::LaunchApp {
-					serial: serial.clone(),
-					package: app.package.clone(),
-				};
-				let stop = Command::StopApp {
-					serial: serial.clone(),
-					package: app.package.clone(),
-				};
-				let back_up = Command::BackUpSaves {
-					serial: serial.clone(),
-					app: app.clone(),
-				};
-				let (uninstall_serial, uninstall_app) = (serial.clone(), app.clone());
-				let uninstall_engine = engine.clone();
-				let (log_view, log_app) = (this.clone(), app.clone());
-				menu.item(send_item(&engine, t!("hs.launch").into(), launch))
-					.item(send_item(&engine, t!("hs.stop").into(), stop))
-					.item(
-						PopupMenuItem::new(t!("hs.app_log")).on_click(move |_, _, cx| {
-							let event = HeadsetEvent::AppLog {
-								package: log_app.package.clone(),
-								name: log_app.name.clone(),
-							};
-							let _ = log_view.update(cx, |_, cx| cx.emit(event));
-						}),
-					)
-					.separator()
-					.item(send_item(&engine, t!("hs.back_up").into(), back_up))
-					.separator()
-					.item(PopupMenuItem::new(t!("hs.uninstall_button")).on_click(
-						move |_, window, cx| {
-							open_uninstall(
-								uninstall_engine.clone(),
-								uninstall_serial.clone(),
-								uninstall_app.clone(),
-								window,
-								cx,
-							)
-						},
-					))
+				app_menu_items(menu, &engine, &serial, &app, this.clone())
 			})
 	}
 
@@ -326,7 +295,83 @@ impl HeadsetView {
 	}
 }
 
+/// The actions of an app row, for its "..." button and its right-click menu.
+pub(super) fn app_menu_items(
+	menu: PopupMenu,
+	engine: &Rc<Engine>,
+	serial: &str,
+	app: &AppInfo,
+	this: WeakEntity<HeadsetView>,
+) -> PopupMenu {
+	let launch = Command::LaunchApp {
+		serial: serial.to_owned(),
+		package: app.package.clone(),
+	};
+	let stop = Command::StopApp {
+		serial: serial.to_owned(),
+		package: app.package.clone(),
+	};
+	let back_up = Command::BackUpSaves {
+		serial: serial.to_owned(),
+		app: app.clone(),
+	};
+	let (uninstall_engine, uninstall_serial, uninstall_app) =
+		(engine.clone(), serial.to_owned(), app.clone());
+	let (save_engine, save_serial, save_app) = (engine.clone(), serial.to_owned(), app.clone());
+	let log_app = app.clone();
+	menu.item(send_item(engine, t!("hs.launch").into(), launch))
+		.item(send_item(engine, t!("hs.stop").into(), stop))
+		.item(
+			PopupMenuItem::new(t!("hs.app_log")).on_click(move |_, _, cx| {
+				let event = HeadsetEvent::AppLog {
+					package: log_app.package.clone(),
+					name: log_app.name.clone(),
+				};
+				let _ = this.update(cx, |_, cx| cx.emit(event));
+			}),
+		)
+		.separator()
+		.item(send_item(engine, t!("hs.back_up").into(), back_up))
+		.item(
+			PopupMenuItem::new(t!("hs.save_app")).on_click(move |_, _, cx| {
+				let picked = cx.prompt_for_paths(PathPromptOptions {
+					files: false,
+					directories: true,
+					multiple: false,
+					prompt: None,
+				});
+				let (engine, serial, app) =
+					(save_engine.clone(), save_serial.clone(), save_app.clone());
+				cx.spawn(async move |_| {
+					if let Ok(Ok(Some(mut paths))) = picked.await
+						&& let Some(dest) = paths.pop()
+					{
+						engine.send(Command::SaveApp { serial, app, dest });
+					}
+				})
+				.detach();
+			}),
+		)
+		.separator()
+		.item(
+			PopupMenuItem::new(t!("hs.uninstall_button")).on_click(move |_, window, cx| {
+				open_uninstall(
+					uninstall_engine.clone(),
+					uninstall_serial.clone(),
+					uninstall_app.clone(),
+					window,
+					cx,
+				)
+			}),
+		)
+}
+
+/// Without a label the name is the package, whose first part (`com`) says nothing.
 pub(super) fn initial(name: &str) -> String {
+	let name = match name.rsplit_once('.') {
+		Some((_, last)) if !name.contains(' ') => last,
+		_ => name,
+	};
 	name.chars()
 		.find(|c| c.is_alphanumeric())
 		.map(|c| c.to_uppercase().to_string())

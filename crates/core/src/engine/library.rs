@@ -20,7 +20,11 @@ pub enum CatalogStatus {
 		stage: String,
 		progress: Option<f32>,
 	},
-	Failed(String),
+	Failed {
+		error: String,
+		/// Nothing went to the mirror: it needs a key and there is none yet.
+		no_key: bool,
+	},
 }
 
 /// Remembers the catalog it last announced, for the engine's own use.
@@ -242,12 +246,17 @@ async fn run_sync(fetcher: &Fetcher, mirror: &Mirror, root: &std::path::Path, si
 			sink.emit(Event::CatalogStatus(CatalogStatus::Idle));
 		}
 		Err(e) => {
-			tracing::error!("sync with {} failed: {e}", mirror.name);
-			sink.emit(Event::CatalogStatus(CatalogStatus::Failed(describe(
-				&e,
-				fetcher.keys(),
-				mirror,
-			))));
+			let no_key = matches!(e, CatalogError::NoKey(_));
+			// A key that isn't ready yet is normal for a while, so this only warns.
+			if no_key {
+				tracing::warn!("sync with {} skipped: {e}", mirror.name);
+			} else {
+				tracing::error!("sync with {} failed: {e}", mirror.name);
+			}
+			sink.emit(Event::CatalogStatus(CatalogStatus::Failed {
+				error: describe(&e, fetcher.keys(), mirror),
+				no_key,
+			}));
 			if matches!(e, CatalogError::RcloneNotFound(_)) {
 				sink.emit(Event::RcloneMissing);
 			}

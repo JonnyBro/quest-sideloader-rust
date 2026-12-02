@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
@@ -22,7 +23,7 @@ use crate::icons::AppIcon;
 use crate::theme::Mono;
 use crate::widgets::{
 	Confirm, column_header, confirm, content_width, fit_columns, format_date, open_folder,
-	soft_tag, table_row,
+	send_item, soft_tag, table_row,
 };
 
 const ROW_HEIGHT: f32 = 44.;
@@ -634,39 +635,27 @@ impl DownloadsView {
 				};
 				let delete = {
 					let engine = self.engine.clone();
-					let (name, size) = (release.name.clone(), release.size);
-					let incomplete = release.incomplete;
+					let (name, size, incomplete) =
+						(release.name.clone(), release.size, release.incomplete);
 					Button::new(("delete", ix))
 						.icon(Icon::new(IconName::Delete))
 						.ghost()
 						.xsmall()
 						.tooltip(t!("common.delete"))
 						.on_click(move |_, window, cx| {
-							confirm(
-								&engine,
-								Confirm {
-									title: t!("dl.delete_title").into_owned(),
-									text: if incomplete {
-										t!(
-											"dl.delete_partial_text",
-											name = name,
-											size = format_bytes(size)
-										)
-									} else {
-										t!("dl.delete_text", name = name, size = format_bytes(size))
-									}
-									.into_owned(),
-									ok: t!("common.delete").into_owned(),
-									danger: true,
-								},
-								Command::DeleteDownload {
-									name: name.clone(),
-									incomplete,
-								},
-								window,
-								cx,
-							);
+							ask_delete(&engine, &name, size, incomplete, window, cx)
 						})
+				};
+				let menu = {
+					let (engine, view, release) = (
+						self.engine.clone(),
+						cx.entity().downgrade(),
+						release.clone(),
+					);
+					let target = self.target.clone();
+					move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+						release_menu(menu, &engine, &view, &release, target.as_ref())
+					}
 				};
 				table_row(("release", ix), ROW_HEIGHT, &theme)
 					.child(cover)
@@ -718,6 +707,7 @@ impl DownloadsView {
 							.child(open)
 							.child(delete),
 					)
+					.context_menu(menu)
 			});
 		v_flex().child(header).children(rows).into_any_element()
 	}
@@ -740,8 +730,97 @@ fn task_kind(task: &TaskSnapshot) -> String {
 		(TaskKind::PullFiles, _) => t!("tasks.kind_pull_files"),
 		(TaskKind::PushFiles, _) => t!("tasks.kind_push_files"),
 		(TaskKind::PasteFiles, _) => t!("tasks.kind_paste_files"),
+		(TaskKind::SaveApp, _) => t!("tasks.kind_save_app"),
 	}
 	.into_owned()
+}
+
+fn ask_delete(
+	engine: &Rc<Engine>,
+	name: &str,
+	size: u64,
+	incomplete: bool,
+	window: &mut Window,
+	cx: &mut App,
+) {
+	let text = if incomplete {
+		t!(
+			"dl.delete_partial_text",
+			name = name,
+			size = format_bytes(size)
+		)
+	} else {
+		t!("dl.delete_text", name = name, size = format_bytes(size))
+	};
+	confirm(
+		engine,
+		Confirm {
+			title: t!("dl.delete_title").into_owned(),
+			text: text.into_owned(),
+			ok: t!("common.delete").into_owned(),
+			danger: true,
+		},
+		Command::DeleteDownload {
+			name: name.to_owned(),
+			incomplete,
+		},
+		window,
+		cx,
+	);
+}
+
+/// The right-click menu of a release on disk; an unfinished one can only be
+/// opened or deleted.
+fn release_menu(
+	mut menu: PopupMenu,
+	engine: &Rc<Engine>,
+	view: &WeakEntity<DownloadsView>,
+	release: &DownloadedRelease,
+	target: Option<&(String, String)>,
+) -> PopupMenu {
+	if !release.incomplete {
+		if let Some((serial, _)) = target {
+			for (label, streaming) in [
+				(t!("common.install"), true),
+				(t!("lib.install_no_stream"), false),
+			] {
+				let command = Command::Install {
+					serial: serial.clone(),
+					path: release.path.clone(),
+					streaming,
+				};
+				menu = menu.item(send_item(engine, label.into_owned(), command));
+			}
+			menu = menu.separator();
+		}
+		for (label, rename) in [(t!("dl.copy_hint"), true), (t!("dl.details"), false)] {
+			let (view, path) = (view.clone(), release.path.clone());
+			menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+				let event = if rename {
+					DownloadsEvent::Rename(path.clone())
+				} else {
+					DownloadsEvent::Inspect(path.clone())
+				};
+				let _ = view.update(cx, |_, cx| cx.emit(event));
+			}));
+		}
+	}
+	let path = release.path.clone();
+	let (engine, name, size, incomplete) = (
+		engine.clone(),
+		release.name.clone(),
+		release.size,
+		release.incomplete,
+	);
+	menu.item(
+		PopupMenuItem::new(t!("common.open_folder")).on_click(move |_, _, _| open_folder(&path)),
+	)
+	.separator()
+	.item(
+		PopupMenuItem::new(t!("common.delete")).on_click(move |_, window, cx| {
+			ask_delete(&engine, &name, size, incomplete, window, cx)
+		}),
+	)
 }
 
 impl Render for DownloadsView {

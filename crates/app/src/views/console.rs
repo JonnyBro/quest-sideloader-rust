@@ -488,8 +488,8 @@ impl Render for ConsoleView {
 		let running = self.running;
 		let can_run = self.target.is_some() && !self.input.read(cx).value().trim().is_empty();
 		let input_row = h_flex()
-			.px_5()
-			.py_3()
+			.px_3()
+			.py_2()
 			.gap_2()
 			.border_t_1()
 			.border_color(theme.border)
@@ -531,11 +531,22 @@ impl Render for ConsoleView {
 					.on_click(cx.listener(|this, _, window, cx| this.run(window, cx)))
 					.into_any_element(),
 			});
-		v_flex()
-			.size_full()
-			.child(header)
-			.child(div().flex_1().min_h_0().bg(theme.sidebar).child(output))
-			.child(input_row)
+		// A darker panel, like a terminal window, so the output stands apart.
+		let mut panel_bg = theme.background;
+		panel_bg.l *= if theme.mode.is_dark() { 0.65 } else { 0.96 };
+		v_flex().size_full().child(header).child(
+			div().flex_1().min_h_0().p_4().child(
+				v_flex()
+					.size_full()
+					.rounded_lg()
+					.border_1()
+					.border_color(theme.border)
+					.bg(panel_bg)
+					.overflow_hidden()
+					.child(div().flex_1().min_h_0().px_2().py_1().child(output))
+					.child(input_row),
+			),
+		)
 	}
 }
 

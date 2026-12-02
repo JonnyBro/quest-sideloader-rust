@@ -38,48 +38,8 @@ impl HeadsetView {
 			.dropdown_caret(true)
 			.disabled(!any || self.serial.is_none())
 			.tooltip(t!("hs.restore_into_hint"))
-			.dropdown_menu(move |mut menu: PopupMenu, _, _| {
-				menu = menu.scrollable(true).max_h(px(320.));
-				for (copy, name, package) in targets.iter() {
-					if package == &backup.meta.package {
-						continue;
-					}
-					let label = if *copy {
-						t!("hs.copy_entry", name = name, package = package).into_owned()
-					} else {
-						format!("{name} ({package})")
-					};
-					let engine = engine.clone();
-					let serial = serial.clone();
-					let backup = backup.clone();
-					let (name, package) = (name.clone(), package.clone());
-					menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
-						confirm(
-							&engine,
-							Confirm {
-								title: t!("hs.restore_into_title").into_owned(),
-								text: t!(
-									"hs.restore_into_text",
-									backup = backup.meta.name,
-									date = format_date(backup.meta.created),
-									name = name,
-									package = package
-								)
-								.into_owned(),
-								ok: t!("hs.restore").into_owned(),
-								danger: false,
-							},
-							Command::RestoreBackup {
-								serial: serial.clone(),
-								backup: backup.clone(),
-								package: package.clone(),
-							},
-							window,
-							cx,
-						);
-					}));
-				}
-				menu
+			.dropdown_menu(move |menu: PopupMenu, _, _| {
+				restore_into_items(menu, &engine, &serial, &backup, &targets)
 			})
 	}
 
@@ -127,10 +87,8 @@ impl HeadsetView {
 			let meta = &backup.meta;
 			let date = format_date(meta.created);
 			let restore = {
-				let engine = self.engine.clone();
-				let serial = self.serial.clone();
-				let backup = backup.clone();
-				let title = t!("hs.restore_title", name = meta.name).into_owned();
+				let (engine, serial, backup) =
+					(self.engine.clone(), self.serial.clone(), backup.clone());
 				Button::new(("restore", ix))
 					.label(t!("hs.restore"))
 					.outline()
@@ -139,48 +97,34 @@ impl HeadsetView {
 					.tooltip(t!("hs.restore_hint"))
 					.on_click(move |_, window, cx| {
 						if let Some(serial) = &serial {
-							confirm(
-								&engine,
-								Confirm {
-									title: title.clone(),
-									text: t!("hs.restore_hint").into_owned(),
-									ok: t!("hs.restore").into_owned(),
-									danger: false,
-								},
-								Command::RestoreBackup {
-									serial: serial.clone(),
-									backup: backup.clone(),
-									package: backup.meta.package.clone(),
-								},
-								window,
-								cx,
-							);
+							ask_restore(&engine, serial, &backup, window, cx);
 						}
 					})
 			};
 			let delete = {
-				let engine = self.engine.clone();
-				let backup = backup.clone();
-				let text = t!("hs.delete_backup_text", name = meta.name, date = date).into_owned();
+				let (engine, backup) = (self.engine.clone(), backup.clone());
 				Button::new(("delete", ix))
 					.icon(Icon::new(IconName::Delete))
 					.ghost()
 					.xsmall()
 					.tooltip(t!("common.delete"))
-					.on_click(move |_, window, cx| {
-						confirm(
-							&engine,
-							Confirm {
-								title: t!("hs.delete_backup_title").into_owned(),
-								text: text.clone(),
-								ok: t!("common.delete").into_owned(),
-								danger: true,
-							},
-							Command::DeleteBackup(backup.clone()),
-							window,
-							cx,
-						);
-					})
+					.on_click(move |_, window, cx| ask_delete(&engine, &backup, window, cx))
+			};
+			let menu = {
+				let (engine, serial, backup) =
+					(self.engine.clone(), self.serial.clone(), backup.clone());
+				let targets = targets.clone();
+				move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
+					backup_menu(
+						menu,
+						&engine,
+						serial.as_deref(),
+						&backup,
+						&targets,
+						window,
+						cx,
+					)
+				}
 			};
 			table_row(("backup-row", ix), ROW_HEIGHT, &theme)
 				.child(
@@ -242,6 +186,7 @@ impl HeadsetView {
 						})
 						.child(delete),
 				)
+				.context_menu(menu)
 		});
 		v_flex()
 			.size_full()
@@ -256,4 +201,147 @@ impl HeadsetView {
 			)
 			.into_any_element()
 	}
+}
+
+fn ask_restore(
+	engine: &Rc<Engine>,
+	serial: &str,
+	backup: &Backup,
+	window: &mut Window,
+	cx: &mut App,
+) {
+	confirm(
+		engine,
+		Confirm {
+			title: t!("hs.restore_title", name = backup.meta.name).into_owned(),
+			text: t!("hs.restore_hint").into_owned(),
+			ok: t!("hs.restore").into_owned(),
+			danger: false,
+		},
+		Command::RestoreBackup {
+			serial: serial.to_owned(),
+			backup: backup.clone(),
+			package: backup.meta.package.clone(),
+		},
+		window,
+		cx,
+	);
+}
+
+fn ask_delete(engine: &Rc<Engine>, backup: &Backup, window: &mut Window, cx: &mut App) {
+	let date = format_date(backup.meta.created);
+	confirm(
+		engine,
+		Confirm {
+			title: t!("hs.delete_backup_title").into_owned(),
+			text: t!(
+				"hs.delete_backup_text",
+				name = backup.meta.name,
+				date = date
+			)
+			.into_owned(),
+			ok: t!("common.delete").into_owned(),
+			danger: true,
+		},
+		Command::DeleteBackup(backup.clone()),
+		window,
+		cx,
+	);
+}
+
+/// Installed apps other than the backed-up one, each asking before it restores.
+fn restore_into_items(
+	mut menu: PopupMenu,
+	engine: &Rc<Engine>,
+	serial: &str,
+	backup: &Backup,
+	targets: &[(bool, String, String)],
+) -> PopupMenu {
+	menu = menu.scrollable(true).max_h(px(320.));
+	for (copy, name, package) in targets {
+		if package == &backup.meta.package {
+			continue;
+		}
+		let label = if *copy {
+			t!("hs.copy_entry", name = name, package = package).into_owned()
+		} else {
+			format!("{name} ({package})")
+		};
+		let (engine, serial, backup) = (engine.clone(), serial.to_owned(), backup.clone());
+		let (name, package) = (name.clone(), package.clone());
+		menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+			confirm(
+				&engine,
+				Confirm {
+					title: t!("hs.restore_into_title").into_owned(),
+					text: t!(
+						"hs.restore_into_text",
+						backup = backup.meta.name,
+						date = format_date(backup.meta.created),
+						name = name,
+						package = package
+					)
+					.into_owned(),
+					ok: t!("hs.restore").into_owned(),
+					danger: false,
+				},
+				Command::RestoreBackup {
+					serial: serial.clone(),
+					backup: backup.clone(),
+					package: package.clone(),
+				},
+				window,
+				cx,
+			);
+		}));
+	}
+	menu
+}
+
+/// The right-click menu of a backup row.
+fn backup_menu(
+	mut menu: PopupMenu,
+	engine: &Rc<Engine>,
+	serial: Option<&str>,
+	backup: &Backup,
+	targets: &Rc<Vec<(bool, String, String)>>,
+	window: &mut Window,
+	cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+	if let Some(serial) = serial {
+		let (restore_engine, restore_serial, restore_backup) =
+			(engine.clone(), serial.to_owned(), backup.clone());
+		menu = menu.item(
+			PopupMenuItem::new(t!("hs.restore")).on_click(move |_, window, cx| {
+				ask_restore(
+					&restore_engine,
+					&restore_serial,
+					&restore_backup,
+					window,
+					cx,
+				)
+			}),
+		);
+		if targets.iter().any(|(_, _, p)| p != &backup.meta.package) {
+			let (engine, serial, backup, targets) = (
+				engine.clone(),
+				serial.to_owned(),
+				backup.clone(),
+				targets.clone(),
+			);
+			menu = menu.submenu(t!("hs.restore_into"), window, cx, move |menu, _, _| {
+				restore_into_items(menu, &engine, &serial, &backup, &targets)
+			});
+		}
+	}
+	let dir = backup.dir.clone();
+	let (delete_engine, delete_backup) = (engine.clone(), backup.clone());
+	menu.item(
+		PopupMenuItem::new(t!("common.open_folder")).on_click(move |_, _, _| open_folder(&dir)),
+	)
+	.separator()
+	.item(
+		PopupMenuItem::new(t!("common.delete"))
+			.on_click(move |_, window, cx| ask_delete(&delete_engine, &delete_backup, window, cx)),
+	)
 }

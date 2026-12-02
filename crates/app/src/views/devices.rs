@@ -14,6 +14,7 @@ use quest_sideloader_core::{AdbStatus, Command, Engine, format_bytes, platform_t
 
 use crate::icons::AppIcon;
 use crate::theme::Mono;
+use crate::widgets::soft_tag;
 
 pub enum DevicesEvent {
 	/// Work with this headset: the Headset tab, installs, the console.
@@ -218,61 +219,128 @@ impl DevicesView {
 			.into_any_element()
 	}
 
-	fn device_card(&self, ix: usize, device: &DeviceEntry, cx: &mut Context<Self>) -> AnyElement {
+	/// A headset on USB and Wi-Fi is listed twice; the hardware serial shows
+	/// it's one device. USB comes first in each group.
+	fn groups(&self) -> Vec<Vec<&DeviceEntry>> {
+		let key = |d: &DeviceEntry| {
+			self.infos
+				.get(&d.serial)
+				.map(|i| i.serial.trim().to_owned())
+				.filter(|s| !s.is_empty())
+				.unwrap_or_else(|| d.serial.clone())
+		};
+		let mut groups: Vec<(String, Vec<&DeviceEntry>)> = Vec::new();
+		for device in &self.devices {
+			let k = key(device);
+			match groups.iter_mut().find(|(g, _)| *g == k) {
+				Some((_, entries)) => entries.push(device),
+				None => groups.push((k, vec![device])),
+			}
+		}
+		groups
+			.into_iter()
+			.map(|(_, mut entries)| {
+				entries.sort_by_key(|d| d.is_wireless());
+				entries
+			})
+			.collect()
+	}
+
+	fn device_card(&self, ix: usize, group: &[&DeviceEntry], cx: &mut Context<Self>) -> AnyElement {
 		let theme = cx.theme().clone();
-		let online = device.state == DeviceState::Online;
-		let selected = self.selected.as_deref() == Some(device.serial.as_str());
-		let dot = match device.state {
+		let is_selected = |d: &&DeviceEntry| self.selected.as_deref() == Some(d.serial.as_str());
+		let online = |d: &&DeviceEntry| d.state == DeviceState::Online;
+		let primary = *group
+			.iter()
+			.find(|d| is_selected(d))
+			.or_else(|| group.iter().find(|d| online(d)))
+			.unwrap_or(&group[0]);
+		let selected = group.iter().any(is_selected);
+		let any_online = group.iter().any(online);
+		let dot = match primary.state {
 			DeviceState::Online => theme.success,
 			DeviceState::Unauthorized | DeviceState::Authorizing | DeviceState::Connecting => {
 				theme.warning
 			}
 			_ => theme.danger,
 		};
-		let mut name = device.display_name();
-		if device.is_wireless() {
-			name.push_str(" (Wi-Fi)");
-		}
-		let serial = device.serial.clone();
-		let mut actions = h_flex().gap_1();
-		if online {
-			let serial = serial.clone();
-			actions = actions.child(
-				Button::new(("refresh", ix))
-					.icon(Icon::from(AppIcon::Refresh))
-					.ghost()
-					.xsmall()
-					.tooltip(t!("common.refresh"))
-					.on_click(cx.listener(move |this, _, _, cx| {
-						// The card around takes clicks too.
-						cx.stop_propagation();
-						this.engine.send(Command::RefreshDevice(serial.clone()))
-					})),
-			);
-		}
-		if device.is_wireless() {
-			let serial = serial.clone();
-			actions = actions.child(
-				Button::new(("disconnect", ix))
-					.label(t!("dev.disconnect"))
-					.xsmall()
-					.outline()
-					.on_click(cx.listener(move |this, _, _, cx| {
-						cx.stop_propagation();
-						this.engine
-							.send(Command::DisconnectWireless(serial.clone()))
-					})),
-			);
-		}
+		let hardware_serial = self
+			.infos
+			.get(&primary.serial)
+			.map(|i| i.serial.trim().to_owned())
+			.filter(|s| !s.is_empty())
+			.unwrap_or_else(|| primary.serial.clone());
 
-		let body = if let Some(hint) = state_hint(&device.state) {
+		let refresh = (primary.state == DeviceState::Online).then(|| {
+			let serial = primary.serial.clone();
+			Button::new(("refresh", ix))
+				.icon(Icon::from(AppIcon::Refresh))
+				.ghost()
+				.xsmall()
+				.tooltip(t!("common.refresh"))
+				.on_click(cx.listener(move |this, _, _, cx| {
+					// The card around takes clicks too.
+					cx.stop_propagation();
+					this.engine.send(Command::RefreshDevice(serial.clone()))
+				}))
+		});
+
+		let connections = group.iter().enumerate().map(|(cix, device)| {
+			let label = if device.is_wireless() {
+				format!("Wi-Fi {}", device.serial)
+			} else {
+				"USB".to_owned()
+			};
+			let mut row = h_flex()
+				.gap_2()
+				.text_sm()
+				.child(div().mono(cx).child(label))
+				.child(
+					div()
+						.flex_1()
+						.text_color(theme.muted_foreground)
+						.child(state_label(&device.state)),
+				);
+			if is_selected(device) {
+				row = row.child(soft_tag(theme.success, t!("dev.in_use").into_owned()));
+			} else if online(device) {
+				let pick = device.serial.clone();
+				row = row.child(
+					Button::new(("use", ix * 10 + cix))
+						.label(t!("dev.use"))
+						.xsmall()
+						.outline()
+						.on_click(cx.listener(move |_, _, _, cx| {
+							cx.stop_propagation();
+							cx.emit(DevicesEvent::Select(pick.clone()))
+						})),
+				);
+			}
+			if device.is_wireless() {
+				let serial = device.serial.clone();
+				row = row.child(
+					Button::new(("disconnect", ix * 10 + cix))
+						.label(t!("dev.disconnect"))
+						.xsmall()
+						.ghost()
+						.on_click(cx.listener(move |this, _, _, cx| {
+							cx.stop_propagation();
+							this.engine
+								.send(Command::DisconnectWireless(serial.clone()))
+						})),
+				);
+			}
+			row
+		});
+
+		let body = if let Some(hint) = state_hint(&primary.state) {
 			div()
 				.text_sm()
 				.text_color(theme.muted_foreground)
 				.child(hint)
 				.into_any_element()
 		} else {
-			match self.infos.get(&device.serial) {
+			match self.infos.get(&primary.serial) {
 				None => h_flex()
 					.gap_2()
 					.text_sm()
@@ -283,7 +351,7 @@ impl DevicesView {
 			}
 		};
 
-		let pick = device.serial.clone();
+		let pick = primary.serial.clone();
 		v_flex()
 			.id(("device", ix))
 			.p_4()
@@ -297,7 +365,7 @@ impl DevicesView {
 			})
 			.bg(theme.muted)
 			// Clicking an online card makes it the headset the app works with.
-			.when(online && !selected, |card| {
+			.when(any_online && !selected, |card| {
 				card.cursor_pointer()
 					.hover(|s| s.border_color(theme.list_active_border.opacity(0.5)))
 					.on_click(
@@ -312,18 +380,18 @@ impl DevicesView {
 						v_flex()
 							.flex_1()
 							.min_w_0()
-							.child(div().truncate().child(name))
+							.child(div().truncate().child(primary.display_name()))
 							.child(
-								h_flex()
-									.gap_2()
+								div()
 									.text_sm()
 									.text_color(theme.muted_foreground)
-									.child(div().mono(cx).child(serial))
-									.child(div().child(state_label(&device.state))),
+									.mono(cx)
+									.child(hardware_serial),
 							),
 					)
-					.child(actions),
+					.children(refresh),
 			)
+			.child(v_flex().gap_1().children(connections))
 			.child(body)
 			.into_any_element()
 	}
@@ -465,25 +533,28 @@ impl Render for DevicesView {
 					.child(t!("tab.devices").into_owned()),
 			)
 			.child(div().flex_1().min_w_0().text_sm().child(adb))
-			.child(
-				h_flex()
-					.flex_shrink_0()
-					.gap_2()
-					.child(
-						div()
-							.text_color(theme.muted_foreground)
-							.child(t!("dev.wifi").into_owned()),
-					)
-					.child(self.wifi_form(cx)),
-			);
+			// With no devices the help card below has the same form.
+			.when(!self.devices.is_empty(), |header| {
+				header.child(
+					h_flex()
+						.flex_shrink_0()
+						.gap_2()
+						.child(
+							div()
+								.text_color(theme.muted_foreground)
+								.child(t!("dev.wifi").into_owned()),
+						)
+						.child(self.wifi_form(cx)),
+				)
+			});
 		let body = if self.devices.is_empty() {
 			self.help(cx)
 		} else {
 			let cards: Vec<AnyElement> = self
-				.devices
+				.groups()
 				.iter()
 				.enumerate()
-				.map(|(ix, d)| self.device_card(ix, d, cx))
+				.map(|(ix, group)| self.device_card(ix, group, cx))
 				.collect();
 			div()
 				.id("devices")
