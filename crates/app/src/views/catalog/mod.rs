@@ -593,9 +593,8 @@ impl CatalogView {
 		});
 	}
 
-	/// Ctrl+F focuses the search, Escape closes the details or clears the
-	/// search, Enter in the search picks the first result, and the arrow,
-	/// Page and Home/End keys move the selection.
+	/// Ctrl+F focuses the search, Escape closes the details or clears the search, Enter
+	/// picks the first result; arrows, Page and Home/End move the selection.
 	fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
 		let key = event.keystroke.key.as_str();
 		let modifiers = event.keystroke.modifiers;

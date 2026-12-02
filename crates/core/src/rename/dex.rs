@@ -1,6 +1,5 @@
-//! The string table of a `classes.dex`, read only. Dex strings are kept
-//! sorted, so changing one means renumbering every reference in the code;
-//! that's why the analysis only reports them.
+//! The string table of `classes.dex`, read only: the strings are sorted, so changing
+//! one would renumber every reference, and the analysis only reports them.
 
 use super::chunk::{FormatError, Reader};
 

@@ -41,9 +41,8 @@ pub struct ResourceTable {
 	after: Vec<u8>,
 }
 
-/// Its name is Gradle's namespace, usually the application id.
-/// `getIdentifier(name, type, getPackageName())` looks resources up by it, so
-/// Unity and GameActivity find nothing in a copy that keeps the old name.
+/// Named after Gradle's namespace, usually the application id. `getIdentifier` looks
+/// resources up by it, so a copy keeping the old name breaks Unity and GameActivity.
 #[derive(Debug, Clone)]
 pub struct Package {
 	pub name: String,

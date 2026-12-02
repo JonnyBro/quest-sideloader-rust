@@ -60,7 +60,9 @@ builds can't use it.
   in Google's SDK repository.
 - `rclone` for mirrors. If it's missing, the app offers to download the
   official build and checks its SHA-256.
-- Windows: Meta's Quest ADB driver.
+- Windows: Meta's Quest ADB driver. The release has an installer (no admin
+  rights needed; uninstalling asks whether to delete the settings and data)
+  and a portable zip. Neither is signed, so SmartScreen may warn on the first start.
 - macOS: the release is a universal `Quest Sideloader.app` for Apple Silicon
   and Intel, macOS 10.15 or newer. It has no Developer ID signature, so the
   first launch is blocked: open it from System Settings, Privacy & Security,

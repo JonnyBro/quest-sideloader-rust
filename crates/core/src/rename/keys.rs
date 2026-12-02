@@ -1,6 +1,5 @@
-//! Signing keys for renamed copies, one per copy's package. Android only
-//! installs an update over an app signed with the same key, so losing the
-//! key means the copy can't be updated, only removed and installed again.
+//! Signing keys for renamed copies, one per package. Android updates an app only
+//! with the same key, so without it a copy can only be reinstalled.
 
 use base64::Engine as _;
 use rust_i18n::t;

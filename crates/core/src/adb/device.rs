@@ -354,10 +354,8 @@ impl Device {
 		session.quit().await
 	}
 
-	/// Newer headsets refuse adbd creating folders inside another app's
-	/// `Android/data` or `Android/obb` ("secure_mkdirs failed: Operation not
-	/// permitted"), while the shell still may. So the files go to a temporary
-	/// folder first and the shell moves them into place.
+	/// Newer headsets refuse adbd creating folders in another app's `Android/data` or
+	/// `obb` ("secure_mkdirs failed"), so the shell moves the files there from a temp folder.
 	async fn push_through_temp(
 		&self,
 		local: &Path,

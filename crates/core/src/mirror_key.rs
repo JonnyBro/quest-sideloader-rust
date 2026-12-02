@@ -1,6 +1,5 @@
-//! Short-lived mirror keys from vrSrc's `/app-key`. Only official builds get
-//! one: `QSR_CLIENT_ID` and `QSR_BUILD_SECRET` are read at build time. The
-//! key goes to vrSrc's mirror only.
+//! Short-lived keys from the mirror's `/key`, for official builds only (built
+//! with `QSR_CLIENT_ID` and `QSR_BUILD_SECRET`). The key goes to vrSrc's mirror only.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -11,10 +10,11 @@ use serde::{Deserialize, Serialize};
 use crate::catalog::{Mirror, MirrorKind};
 
 pub const HEADER: &str = "X-API-Key";
+pub const USER_AGENT: &str = "rclone/v1.70";
 
-const ENDPOINT: &str = "https://vrsrc.fyi/api/mirror/app-key";
 /// The key is sent to this origin only.
 const KEY_ORIGIN: &str = "https://go.srcdl1.xyz";
+const ENDPOINT: &str = "https://go.srcdl1.xyz/key";
 
 const CLIENT_ID: Option<&str> = option_env!("QSR_CLIENT_ID");
 const BUILD_SECRET: Option<&str> = option_env!("QSR_BUILD_SECRET");
@@ -288,7 +288,13 @@ async fn request(
 		message,
 		retry_in: RETRY_FAILED,
 	};
-	let client = crate::platform_tools::http_client().map_err(failed)?;
+	// The mirror requires HTTP/2 (negotiated over TLS) and this user agent.
+	let client = reqwest::Client::builder()
+		.user_agent(USER_AGENT)
+		.connect_timeout(Duration::from_secs(20))
+		.read_timeout(Duration::from_secs(60))
+		.build()
+		.map_err(|e| failed(e.to_string()))?;
 	let body = serde_json::json!({
 		"client_id": client_id,
 		"build_secret": build_secret,
@@ -297,12 +303,18 @@ async fn request(
 	});
 	let response = client
 		.post(ENDPOINT)
+		.version(reqwest::Version::HTTP_2)
 		.header(reqwest::header::CONTENT_TYPE, "application/json")
 		.body(body.to_string())
 		.send()
 		.await
 		.map_err(|e| failed(e.without_url().to_string()))?;
 	let status = response.status();
+	let retry_after = response
+		.headers()
+		.get(reqwest::header::RETRY_AFTER)
+		.and_then(|v| v.to_str().ok()?.trim().parse::<u64>().ok())
+		.map(Duration::from_secs);
 	let text = response.text().await.unwrap_or_default();
 	if status.is_success() {
 		return parse_key(&text, unix_now()).ok_or_else(|| failed("unexpected answer".into()));
@@ -311,6 +323,7 @@ async fn request(
 	let retry_in = match status.as_u16() {
 		503 => RETRY_PENDING,
 		403 => RETRY_REFUSED,
+		429 => retry_after.unwrap_or(RETRY_FAILED).max(MIN_INTERVAL),
 		_ => RETRY_FAILED,
 	};
 	Err(KeyError {
@@ -358,17 +371,20 @@ fn parse_key(text: &str, now: u64) -> Option<CachedKey> {
 	})
 }
 
-/// `reason` or `error` of a JSON error answer, else the start of the body.
+/// The readable `error` with the `reason` code after it, else the start of the body.
 fn error_reason(text: &str) -> String {
 	let json: Option<serde_json::Value> = serde_json::from_str(text).ok();
-	let field = json.as_ref().and_then(|v| {
-		["reason", "error", "message"]
-			.iter()
-			.find_map(|k| v.get(k)?.as_str())
-	});
-	match field {
-		Some(reason) => reason.to_owned(),
-		None => text.trim().chars().take(200).collect(),
+	let field = |key: &str| {
+		json.as_ref()
+			.and_then(|v| v.get(key)?.as_str())
+			.map(str::trim)
+			.filter(|s| !s.is_empty())
+	};
+	let message = field("error").or_else(|| field("message"));
+	match (message, field("reason")) {
+		(Some(message), Some(reason)) => format!("{message} ({reason})"),
+		(Some(text), None) | (None, Some(text)) => text.to_owned(),
+		(None, None) => text.trim().chars().take(200).collect(),
 	}
 }
 
@@ -529,6 +545,12 @@ mod tests {
 	fn error_reasons() {
 		assert_eq!(error_reason(r#"{"reason":"retired"}"#), "retired");
 		assert_eq!(error_reason(r#"{"error":"key_pending"}"#), "key_pending");
+		assert_eq!(
+			error_reason(
+				r#"{"error":"No key is available for this app yet. Try again shortly.","reason":"key_pending"}"#
+			),
+			"No key is available for this app yet. Try again shortly. (key_pending)"
+		);
 		assert_eq!(error_reason(" key_pending\n"), "key_pending");
 	}
 

@@ -1,6 +1,5 @@
-//! A zip writer for APKs: entries are copied as they are (already compressed
-//! data isn't touched) and uncompressed ones are aligned like `zipalign`
-//! does, which Android needs to map them straight from the file.
+//! A zip writer for APKs: entries are copied as they are, and uncompressed ones are
+//! aligned like `zipalign` does, so Android can map them straight from the file.
 
 use std::io::{Seek, Write};
 
@@ -119,9 +118,8 @@ impl<W: Write + Seek> ZipWriter<W> {
 		Ok(())
 	}
 
-	/// Ends the entries. Returns the writer, where the central directory
-	/// starts, and the central directory and end record, which the v2
-	/// signature needs before they are written.
+	/// Returns the writer, where the central directory starts, and the central directory
+	/// and end record, which the v2 signature needs before they are written.
 	pub fn finish(self) -> Result<(W, u64, Vec<u8>, Vec<u8>), ZipWriteError> {
 		if self.count > usize::from(u16::MAX) {
 			return Err(ZipWriteError::TooLarge);

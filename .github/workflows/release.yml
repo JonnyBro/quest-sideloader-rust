@@ -99,6 +99,11 @@ jobs:
           case "${{ matrix.name }}" in
             windows-*)
               cp target/x86_64-pc-windows-msvc/release/quest-sideloader.exe "dist/$name/"
+              iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+              [ -x "$iscc" ] || choco install innosetup -y --no-progress
+              "$iscc" -Q "-DAppVersion=${GITHUB_REF_NAME#v}" \
+                "-O$(cygpath -w "$PWD/dist")" "-F$name-setup" \
+                crates/app/windows/installer.iss
               cd dist && 7z a -tzip "$name.zip" "$name" > /dev/null
               ;;
             linux-*)
@@ -128,6 +133,7 @@ jobs:
           path: |
             dist/*.zip
             dist/*.tar.gz
+            dist/*.exe
           if-no-files-found: error
 
   release:

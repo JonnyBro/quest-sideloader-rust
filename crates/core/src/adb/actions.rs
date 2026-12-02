@@ -31,9 +31,8 @@ impl AppUsage {
 	}
 }
 
-/// Prints `<bytes> <package>` for each third-party app's `base.apk`. One
-/// command whatever the number of apps; `stat` reads the file through
-/// directories the shell user may enter but not list.
+/// `<bytes> <package>` for each third-party app's `base.apk` in one command; `stat`
+/// reads through folders the shell may enter but not list.
 const APK_SIZES: &str = "pm list packages -f -3 | while IFS= read -r line; do \
 	p=${line#package:}; echo \"$(stat -c %s \"${p%=*}\" 2>/dev/null) ${p##*=}\"; done";
 
