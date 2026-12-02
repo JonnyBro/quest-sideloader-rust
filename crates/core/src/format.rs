@@ -1,15 +1,16 @@
 pub fn format_bytes(bytes: u64) -> String {
-	const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+	const UNITS: [&str; 5] = ["size.b", "size.kib", "size.mib", "size.gib", "size.tib"];
 	let mut value = bytes as f64;
 	let mut unit = 0;
 	while value >= 1024.0 && unit < UNITS.len() - 1 {
 		value /= 1024.0;
 		unit += 1;
 	}
+	let name = rust_i18n::t!(UNITS[unit]);
 	if unit == 0 {
-		format!("{bytes} B")
+		format!("{bytes} {name}")
 	} else {
-		format!("{value:.1} {}", UNITS[unit])
+		format!("{value:.1} {name}")
 	}
 }
 

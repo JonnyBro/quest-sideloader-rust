@@ -1,4 +1,24 @@
 _version: 2
+size.b:
+  en: "B"
+  ru: "Б"
+  uk: "Б"
+size.kib:
+  en: "KiB"
+  ru: "КБ"
+  uk: "КБ"
+size.mib:
+  en: "MiB"
+  ru: "МБ"
+  uk: "МБ"
+size.gib:
+  en: "GiB"
+  ru: "ГБ"
+  uk: "ГБ"
+size.tib:
+  en: "TiB"
+  ru: "ТБ"
+  uk: "ТБ"
 err.no_platform_dirs:
   en: "could not determine platform directories"
   ru: "не удалось определить системные папки"
@@ -96,9 +116,13 @@ up.looking_up:
   ru: "Поиск приложения на шлеме"
   uk: "Пошук застосунку на шоломі"
 up.no_space:
-  en: "not enough free space to prepare the upload: need about %{need}, have %{have}"
-  ru: "не хватает места для подготовки отправки: нужно около %{need}, свободно %{have}"
-  uk: "не вистачає місця для підготовки надсилання: потрібно близько %{need}, вільно %{have}"
+  en: "not enough free space on this computer: need about %{need}, have %{have}"
+  ru: "на компьютере не хватает места: нужно около %{need}, свободно %{have}"
+  uk: "на комп'ютері не вистачає місця: потрібно близько %{need}, вільно %{have}"
+save.done:
+  en: "Saved to the computer"
+  ru: "Сохранено на компьютер"
+  uk: "Збережено на комп'ютер"
 up.copying:
   en: "Copying from the headset (%{size})"
   ru: "Копирование со шлема (%{size})"

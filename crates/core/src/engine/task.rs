@@ -25,6 +25,8 @@ pub enum TaskKind {
 	Uninstall,
 	/// Downloading adb (Android SDK Platform-Tools).
 	AdbSetup,
+	/// Copying an installed app from the headset to the computer.
+	SaveApp,
 	RcloneSetup,
 	/// Building a copy of a release under another package name.
 	Rename,

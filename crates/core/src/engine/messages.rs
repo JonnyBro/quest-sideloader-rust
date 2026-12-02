@@ -157,6 +157,12 @@ pub enum Command {
 		name: String,
 	},
 	IgnoreContribution(String),
+	/// Copy an installed app (APK and OBB) into a new folder inside `dest`.
+	SaveApp {
+		serial: String,
+		app: AppInfo,
+		dest: PathBuf,
+	},
 	HoldUpdates {
 		package: String,
 		hold: bool,

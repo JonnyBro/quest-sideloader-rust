@@ -259,6 +259,14 @@ files.rename_title:
   en: "Rename %{name}"
   ru: "Переименовать %{name}"
   uk: "Перейменувати %{name}"
+files.copy:
+  en: "Copy"
+  ru: "Копировать"
+  uk: "Копіювати"
+files.cut:
+  en: "Cut"
+  ru: "Вырезать"
+  uk: "Вирізати"
 files.copy_hint:
   en: "Copy the selected items, then open another folder and paste them"
   ru: "Скопировать выбранное, чтобы вставить в другой папке"
@@ -835,6 +843,10 @@ lib.downloading_list:
   en: "Downloading the game list..."
   ru: "Загрузка списка игр..."
   uk: "Завантаження списку ігор..."
+lib.key_wait:
+  en: "The mirror wasn't contacted: it needs a key first. Press Sync again in a minute."
+  ru: "К зеркалу не обращались: сначала нужен ключ. Нажмите \"Синхронизировать\" через минуту."
+  uk: "До дзеркала не зверталися: спершу потрібен ключ. Натисніть \"Синхронізувати\" за хвилину."
 lib.load_failed:
   en: "Could not load the game list. Check the mirror settings and press Sync."
   ru: "Не удалось загрузить список игр. Проверьте настройки зеркала и нажмите \"Синхронизировать\"."
@@ -1635,6 +1647,10 @@ tasks.kind_rename:
   en: "renamed copy"
   ru: "копия с другим пакетом"
   uk: "копія з іншим пакетом"
+tasks.kind_save_app:
+  en: "app to the computer"
+  ru: "приложение на компьютер"
+  uk: "застосунок на комп'ютер"
 tasks.kind_pull_files:
   en: "files from the headset"
   ru: "файлы со шлема"
@@ -1863,6 +1879,14 @@ dev.wifi:
   en: "Wi-Fi:"
   ru: "Wi-Fi:"
   uk: "Wi-Fi:"
+dev.use:
+  en: "Use"
+  ru: "Использовать"
+  uk: "Використовувати"
+dev.in_use:
+  en: "in use"
+  ru: "используется"
+  uk: "використовується"
 dev.disconnect:
   en: "Disconnect"
   ru: "Отключить"
@@ -1983,6 +2007,14 @@ ins.heading:
   en: "APK inspector"
   ru: "Инспектор APK"
   uk: "Інспектор APK"
+ins.open_apk:
+  en: "Open APK..."
+  ru: "Открыть APK..."
+  uk: "Відкрити APK..."
+ins.open_folder:
+  en: "Open folder..."
+  ru: "Открыть папку..."
+  uk: "Відкрити теку..."
 ins.empty:
   en: "Open an APK or a release folder here, or use Details on the Downloads tab."
   ru: "Откройте APK или папку релиза здесь или нажмите \"Подробнее\" на вкладке Загрузки."
@@ -2499,6 +2531,10 @@ hs.leftovers_remove_text:
   en: "The OBB and data folders of %{n} uninstalled app(s), %{size} in all, will be deleted from the headset. Saves in them are lost unless you have a backup."
   ru: "Папки OBB и данных удалённых приложений (%{n}, всего %{size}) будут удалены со шлема. Сохранения в них пропадут, если нет бэкапа."
   uk: "Теки OBB і даних видалених застосунків (%{n}, разом %{size}) буде видалено з шолома. Збереження в них зникнуть, якщо немає резервної копії."
+hs.save_app:
+  en: "Save to the computer..."
+  ru: "Сохранить на компьютер..."
+  uk: "Зберегти на комп'ютер..."
 hs.app_log:
   en: "Show log"
   ru: "Показать журнал"

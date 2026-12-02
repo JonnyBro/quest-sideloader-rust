@@ -2,7 +2,7 @@
 //! headset only: the APK and OBB are pulled, nothing on the device changes.
 
 use rust_i18n::t;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tokio::sync::Mutex;
@@ -66,10 +66,15 @@ pub(super) fn spawn(upload: Upload) -> TaskEntry {
 	}
 }
 
-async fn run(upload: &Upload, tracker: &Tracker) -> Result<(), String> {
-	let device = &upload.device;
-	let package = &upload.package;
-
+/// Copies the app's APK to `dir/<package>.apk` and its OBB folder to
+/// `dir/<package>/`, the layout of a release folder. Returns the APK's path.
+pub(super) async fn pull_app(
+	device: &Device,
+	package: &str,
+	dir: &Path,
+	space_factor: u64,
+	tracker: &Tracker,
+) -> Result<PathBuf, String> {
 	tracker.stage(t!("up.looking_up"));
 	let apk_remote = device.apk_path(package).await.map_err(|e| e.to_string())?;
 	let apk_dir = apk_remote.rsplit_once('/').map_or("/", |(dir, _)| dir);
@@ -86,8 +91,7 @@ async fn run(upload: &Upload, tracker: &Tracker) -> Result<(), String> {
 		.await
 		.map_err(|e| e.to_string())?;
 
-	let package_dir = upload.work_dir.join(package);
-	let local_apk = package_dir.join(format!("{package}.apk"));
+	let local_apk = dir.join(format!("{package}.apk"));
 	let mut pulls = vec![(apk_remote, local_apk.clone())];
 	for (remote_path, _) in &obb_files {
 		let Some(relative) = remote_path.strip_prefix(&format!("{obb_root}/")) else {
@@ -99,22 +103,19 @@ async fn run(upload: &Upload, tracker: &Tracker) -> Result<(), String> {
 		{
 			continue;
 		}
-		pulls.push((
-			remote_path.clone(),
-			package_dir.join(package).join(relative),
-		));
+		pulls.push((remote_path.clone(), dir.join(package).join(relative)));
 	}
 	let total = apk_size + obb_files.iter().map(|(_, size)| size).sum::<u64>();
 
-	tokio::fs::create_dir_all(&package_dir)
+	tokio::fs::create_dir_all(dir)
 		.await
-		.map_err(|e| format!("{}: {e}", package_dir.display()))?;
-	// The pulled files and their zip exist side by side.
-	let available = fs4::available_space(&package_dir).map_err(|e| e.to_string())?;
-	if available < total.saturating_mul(2) {
+		.map_err(|e| format!("{}: {e}", dir.display()))?;
+	let available = fs4::available_space(dir).map_err(|e| e.to_string())?;
+	let need = total.saturating_mul(space_factor);
+	if available < need {
 		return Err(t!(
 			"up.no_space",
-			need = format_bytes(total.saturating_mul(2)),
+			need = format_bytes(need),
 			have = format_bytes(available)
 		)
 		.into_owned());
@@ -130,6 +131,15 @@ async fn run(upload: &Upload, tracker: &Tracker) -> Result<(), String> {
 		.pull(&pulls, &progress)
 		.await
 		.map_err(|e| e.to_string())?;
+	Ok(local_apk)
+}
+
+async fn run(upload: &Upload, tracker: &Tracker) -> Result<(), String> {
+	let device = &upload.device;
+	let package = &upload.package;
+	let package_dir = upload.work_dir.join(package);
+	// The pulled files and their zip exist side by side.
+	let local_apk = pull_app(device, package, &package_dir, 2, tracker).await?;
 
 	let apk_path = local_apk.clone();
 	let meta = tokio::task::spawn_blocking(move || read_apk_meta(&apk_path))

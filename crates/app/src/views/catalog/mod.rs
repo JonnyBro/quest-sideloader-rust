@@ -659,12 +659,14 @@ impl CatalogView {
 				)
 				.child(div().truncate().text_color(muted).child(stage.clone()))
 				.into_any_element(),
-			CatalogStatus::Failed(e) => div()
-				.id("sync-failed")
-				.truncate()
-				.text_color(theme.danger)
-				.child(format!("{}: {e}", t!("lib.sync_failed")))
-				.into_any_element(),
+			CatalogStatus::Failed { error, .. } => with_tip(
+				"sync-failed",
+				div()
+					.truncate()
+					.text_color(theme.danger)
+					.child(t!("lib.sync_failed").into_owned()),
+				error.clone(),
+			),
 			CatalogStatus::Idle => div()
 				.truncate()
 				.text_color(muted)
@@ -878,6 +880,42 @@ impl CatalogView {
 	}
 }
 
+/// The whole error, wrapped, with what to do about it.
+fn sync_error(error: &str, no_key: bool, cx: &App) -> AnyElement {
+	let theme = cx.theme();
+	let hint = if no_key {
+		t!("lib.key_wait")
+	} else {
+		t!("lib.load_failed")
+	};
+	div()
+		.size_full()
+		.flex()
+		.items_center()
+		.justify_center()
+		.p_8()
+		.child(
+			v_flex()
+				.max_w(px(640.))
+				.gap_2()
+				.items_center()
+				.text_center()
+				.child(div().text_lg().child(t!("lib.sync_failed").into_owned()))
+				.child(
+					div()
+						.text_sm()
+						.text_color(theme.danger)
+						.child(error.to_owned()),
+				)
+				.child(
+					div()
+						.text_color(theme.muted_foreground)
+						.child(hint.into_owned()),
+				),
+		)
+		.into_any_element()
+}
+
 impl Focusable for CatalogView {
 	fn focus_handle(&self, _: &App) -> FocusHandle {
 		self.focus.clone()
@@ -887,16 +925,20 @@ impl Focusable for CatalogView {
 impl Render for CatalogView {
 	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		if self.catalog.is_none() {
-			let text = match (&self.mirror, &self.status) {
-				(None, _) => t!("lib.no_mirror"),
-				(Some(_), CatalogStatus::Syncing { .. }) => t!("lib.downloading_list"),
-				(Some(_), CatalogStatus::Failed(_)) => t!("lib.load_failed"),
-				(Some(_), CatalogStatus::Idle) => t!("lib.empty"),
+			let body = match (&self.mirror, &self.status) {
+				(Some(_), CatalogStatus::Failed { error, no_key }) => {
+					sync_error(error, *no_key, cx)
+				}
+				(None, _) => centered(t!("lib.no_mirror").into_owned(), cx),
+				(Some(_), CatalogStatus::Syncing { .. }) => {
+					centered(t!("lib.downloading_list").into_owned(), cx)
+				}
+				(Some(_), CatalogStatus::Idle) => centered(t!("lib.empty").into_owned(), cx),
 			};
 			return v_flex()
 				.size_full()
 				.child(self.header(cx))
-				.child(centered(text.into_owned(), cx))
+				.child(body)
 				.into_any_element();
 		}
 		self.refresh_rows(cx);

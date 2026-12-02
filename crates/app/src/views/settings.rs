@@ -6,6 +6,7 @@ use std::rc::Rc;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 #[cfg(target_os = "linux")]
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
@@ -778,6 +779,21 @@ impl SettingsView {
 							cx.notify();
 						})),
 				)
+				.context_menu({
+					let (view, package) = (cx.entity().downgrade(), package.clone());
+					move |menu: PopupMenu, _, _| {
+						let (view, package) = (view.clone(), package.clone());
+						menu.item(PopupMenuItem::new(t!("set.held_remove")).on_click(
+							move |_, _, cx| {
+								let package = package.clone();
+								let _ = view.update(cx, |this, cx| {
+									this.save_now(|s| s.update_ignored.retain(|p| p != &package));
+									cx.notify();
+								});
+							},
+						))
+					}
+				})
 		});
 		v_flex()
 			.gap_2()

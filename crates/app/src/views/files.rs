@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, IconName, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -577,10 +578,91 @@ impl FilesView {
 								format_bytes(entry.size)
 							}),
 					)
+					.context_menu({
+						let (view, name) = (cx.entity().downgrade(), entry.name.clone());
+						move |menu, _, cx| file_menu(menu, &view, &name, is_dir, cx)
+					})
 					.into_any_element()
 			})
 			.collect()
 	}
+}
+
+type FileAction = Rc<dyn Fn(&mut FilesView, &mut Window, &mut Context<FilesView>)>;
+
+/// Right-clicking outside the selection selects just that row, as file
+/// managers do; the actions then work on the selection.
+fn file_menu(
+	menu: PopupMenu,
+	view: &WeakEntity<FilesView>,
+	name: &str,
+	is_dir: bool,
+	cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+	let Some(entity) = view.upgrade() else {
+		return menu;
+	};
+	let (single, can_paste, dir) = entity.update(cx, |this, cx| {
+		if !this.selected.contains(name) {
+			this.selected.clear();
+			this.selected.insert(name.to_owned());
+			cx.notify();
+		}
+		(
+			this.selected.len() == 1,
+			this.clipboard.is_some(),
+			join(&this.path, name),
+		)
+	});
+	let action = |label: SharedString, f: FileAction| {
+		let view = view.clone();
+		PopupMenuItem::new(label).on_click(move |_, window, cx| {
+			let f = f.clone();
+			let _ = view.update(cx, |this, cx| f(this, window, cx));
+		})
+	};
+	let menu = if is_dir && single {
+		menu.item(action(
+			t!("common.open").into(),
+			Rc::new(move |this, _, cx| this.open(dir.clone(), cx)),
+		))
+		.separator()
+	} else {
+		menu
+	};
+	menu.item(action(
+		t!("files.pull").into(),
+		Rc::new(|this, _, cx| {
+			let paths = this.selected_paths();
+			this.pull(paths, cx)
+		}),
+	))
+	.separator()
+	.item(action(
+		t!("files.copy").into(),
+		Rc::new(|this, _, cx| this.pick_up(true, cx)),
+	))
+	.item(action(
+		t!("files.cut").into(),
+		Rc::new(|this, _, cx| this.pick_up(false, cx)),
+	))
+	.when(can_paste, |menu| {
+		menu.item(action(
+			t!("files.paste").into(),
+			Rc::new(|this, _, cx| this.paste(cx)),
+		))
+	})
+	.separator()
+	.when(single, |menu| {
+		menu.item(action(
+			t!("files.rename").into(),
+			Rc::new(|this, window, cx| this.rename(window, cx)),
+		))
+	})
+	.item(action(
+		t!("common.delete").into(),
+		Rc::new(|this, window, cx| this.delete(window, cx)),
+	))
 }
 
 impl Render for FilesView {

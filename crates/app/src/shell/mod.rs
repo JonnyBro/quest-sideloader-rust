@@ -508,8 +508,8 @@ impl Shell {
 				t!("chk.mirror_none"),
 				t!("chk.mirror_none_detail"),
 			),
-			(Some(_), CatalogStatus::Failed(e), _) => {
-				Check::new(Level::Problem, t!("chk.mirror_failed"), e.clone())
+			(Some(_), CatalogStatus::Failed { error, .. }, _) => {
+				Check::new(Level::Problem, t!("chk.mirror_failed"), error.clone())
 			}
 			(Some(_), CatalogStatus::Syncing { .. }, _) => {
 				Check::new(Level::Warning, t!("chk.mirror_syncing"), "")
