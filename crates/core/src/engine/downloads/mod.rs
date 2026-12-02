@@ -1,6 +1,5 @@
-//! Downloading a release from the mirror, unpacking it and handing it to the
-//! installer. Jobs wait in a queue; only `max_concurrent_downloads` of them
-//! transfer at once, unpacking and installing don't hold a slot.
+//! Downloading, unpacking and installing a release. Only `max_concurrent_downloads`
+//! jobs transfer at once; unpacking and installing don't hold a slot.
 
 use rust_i18n::t;
 use std::collections::{HashSet, VecDeque};

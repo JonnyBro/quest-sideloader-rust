@@ -353,10 +353,14 @@ impl Fetcher {
 		// Through the environment rather than `--header`, so the key doesn't
 		// show up in other users' process lists.
 		if let Some(key) = key {
-			command.env(
-				"RCLONE_HEADER",
-				rclone_header_env(crate::mirror_key::HEADER, key),
-			);
+			command
+				.env(
+					"RCLONE_HEADER",
+					rclone_header_env(crate::mirror_key::HEADER, key),
+				)
+				// rclone's own agent carries its real version, which the
+				// mirror refuses outside 1.7x.
+				.args(["--user-agent", crate::mirror_key::USER_AGENT]);
 		}
 		command
 			.arg("--config")
@@ -375,9 +379,8 @@ impl Fetcher {
 		command
 	}
 
-	/// rclone can't share a limit between processes, so each gets the limit
-	/// divided by `concurrent` times the downloads. The `B` suffix keeps it in
-	/// bytes whatever unit the user picked.
+	/// rclone can't share a limit between processes: each gets it divided by
+	/// `concurrent` times the downloads. `B` keeps it in bytes whatever the unit.
 	fn rclone_bwlimit(&self, concurrent: usize) -> Vec<String> {
 		let parallel =
 			u64::from(self.parallel.load(Ordering::Relaxed).max(1)) * (concurrent.max(1) as u64);

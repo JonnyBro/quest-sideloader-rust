@@ -1,7 +1,5 @@
-//! `install.txt` support. Releases ship these scripts with `adb` commands; they
-//! come from third-party mirrors, so every line is classified before anything
-//! runs: safe lines run, suspicious ones only after the user approves them,
-//! blocked ones never.
+//! `install.txt` comes from third-party mirrors, so every line is classified first:
+//! safe lines run, suspicious ones only once the user approves, blocked ones never.
 
 use rust_i18n::t;
 use std::path::{Component, Path, PathBuf};

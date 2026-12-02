@@ -1,6 +1,5 @@
-//! Which mentions of the package are the app's identity and which are Java
-//! class names. Only the identity changes: native code finds Java classes by
-//! their original names, so those must stay.
+//! Which package mentions are the app's identity and which are Java class names.
+//! Only the identity changes: native code finds classes by their original names.
 
 fn is_ident(c: char) -> bool {
 	c.is_ascii_alphanumeric() || c == '_' || c == '$'
@@ -15,10 +14,8 @@ fn is_class_segment(segment: &str) -> bool {
 
 const PLACEHOLDERS: [&str; 2] = ["${applicationId}", "${packageName}"];
 
-/// `value` with every identity mention of `old` replaced by `new`, or `None`
-/// if there is none. `com.game` and `com.game.fileprovider` count;
-/// `com.gamepad`, `org.com.game` and `com.game.ui.Main` don't. Unexpanded
-/// Gradle placeholders count too, or both apps would claim the same name.
+/// Replaces identity mentions: `com.game` and `com.game.fileprovider` count, `com.gamepad`
+/// and `com.game.ui.Main` don't. Gradle placeholders count, or both apps claim one name.
 pub fn rename_value(value: &str, old: &str, new: &str) -> Option<String> {
 	let mut out = String::with_capacity(value.len());
 	let mut changed = false;

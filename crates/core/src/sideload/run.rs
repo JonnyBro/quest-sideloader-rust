@@ -80,9 +80,8 @@ fn local_size(path: &Path) -> Result<u64, SideloadError> {
 	}
 }
 
-/// Like `adb push`: pushing into an existing directory puts the source inside it.
-/// Unlike adb, a folder pushed onto a same-named existing folder is merged into
-/// it instead of nested (`obb/com.game/com.game`), which no game expects.
+/// Like `adb push`, except that a folder pushed onto a same-named folder is merged
+/// into it instead of nested (`obb/com.game/com.game`), which no game expects.
 async fn push_target(device: &Device, local: &Path, remote: &str) -> Result<String, SideloadError> {
 	let name = file_name(local);
 	let same_name = remote.rsplit('/').next() == Some(name.as_str());
@@ -96,9 +95,8 @@ async fn push_target(device: &Device, local: &Path, remote: &str) -> Result<Stri
 	}
 }
 
-/// Runs approved install.txt actions. Failed installs and pushes stop the
-/// script; a failing shell command is only reported, as release scripts often
-/// clean up paths that don't exist.
+/// Failed installs and pushes stop the script; failed shell commands are only
+/// reported, as release scripts often clean up paths that don't exist.
 pub async fn run_script(
 	device: &Device,
 	actions: &[(usize, Action)],

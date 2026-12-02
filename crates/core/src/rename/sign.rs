@@ -1,6 +1,5 @@
-//! Writes a signed APK: the source's entries, some replaced, with APK
-//! signature schemes v1 (JAR) and v2. Quest firmware wants v2; v1 is for
-//! tools that only know the old scheme.
+//! Writes a signed APK with schemes v1 (JAR) and v2: Quest firmware wants v2, and
+//! v1 is for tools that only know the old scheme.
 
 use base64::Engine as _;
 use std::collections::HashMap;
@@ -210,9 +209,8 @@ pub fn write_signed_apk(
 	let mut out = writer.into_inner().map_err(|e| io_dest(e.into_error()))?;
 	out.flush().map_err(io_dest)?;
 
-	// The v2 digest covers the entries, the central directory and the end
-	// record with its offset pointing at where the signing block will go,
-	// which is where the central directory starts now.
+	// The v2 digest covers the end record with its offset pointing at the signing
+	// block, which goes where the central directory starts now.
 	let mut digest = ContentDigest::default();
 	out.seek(SeekFrom::Start(0)).map_err(io_dest)?;
 	digest

@@ -302,9 +302,8 @@ async fn back_up_before_update(
 	}
 }
 
-/// Releases with an install.txt may keep their payload in a `.7z` next to it
-/// (`_data.7z`). Mirror downloads are unpacked already; this covers folders
-/// installed by hand. The archives stay.
+/// Unpacks a `_data.7z` next to install.txt in folders installed by hand; mirror
+/// downloads are unpacked already. The archives stay.
 async fn unpack_side_archives(root: &Path, tracker: &Tracker) -> Result<(), SideloadError> {
 	let root = root.to_path_buf();
 	let archives = {

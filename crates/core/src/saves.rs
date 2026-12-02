@@ -277,8 +277,7 @@ pub async fn back_up(
 }
 
 /// `package` may be another app, such as a renamed copy. It must be installed
-/// first, or Android gives the restored folders the wrong owner. Backup files
-/// replace those on the headset; the rest stay.
+/// first, or Android gives the restored folders the wrong owner.
 pub async fn restore(
 	device: &Device,
 	backup: &Backup,
@@ -325,9 +324,8 @@ pub async fn restore(
 	Ok(())
 }
 
-/// Some file names carry the package, like Unity's
-/// `shared_prefs/<package>.v2.playerprefs.xml`. Those get the new package in a
-/// temporary folder of links, which also leaves out caches older backups carry.
+/// Names that carry the package (Unity's `shared_prefs/<package>.v2.playerprefs.xml`)
+/// get the new one in a temporary folder of links, without old caches.
 struct Staged {
 	original: PathBuf,
 	temp: Option<PathBuf>,

@@ -1,6 +1,5 @@
-//! A second copy of a game under another package name, so it installs beside
-//! the original. Only the manifest, a few resource strings and the signature
-//! change; every other file in the APK is copied as it is.
+//! A copy of a game under another package name, to install beside the original.
+//! Only the manifest, a few resource strings and the signature change.
 
 mod analyze;
 mod arsc;

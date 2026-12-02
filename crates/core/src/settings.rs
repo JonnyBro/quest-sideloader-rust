@@ -129,9 +129,8 @@ impl Settings {
 		Self::load_from(paths, paths.settings_file())
 	}
 
-	/// Like [`Self::load`], but never fails: a broken file is moved to
-	/// [`AppPaths::settings_broken_file`] and the backup from the last save is
-	/// used, or the defaults when there is none.
+	/// Never fails: a broken file is copied to [`AppPaths::settings_broken_file`]
+	/// and the last backup is used, or the defaults without one.
 	pub fn load_or_recover(paths: &AppPaths) -> (Self, Option<LoadProblem>) {
 		let error = match Self::load(paths) {
 			Ok(settings) => return (settings, None),

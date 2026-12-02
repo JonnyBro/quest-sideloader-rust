@@ -241,9 +241,8 @@ impl Axml {
 			return Ok(());
 		}
 
-		// Android finds attributes by resource id, so the name needs one in
-		// the resource map; a new string past the map's end gets it, with
-		// the strings in between marked as having none.
+		// Android finds attributes by resource id, so a new name string goes past the end
+		// of the resource map, with the strings in between marked as having no id.
 		let name_index = match self.resource_map.iter().position(|&r| r == id) {
 			Some(i) => i as u32,
 			None => {
