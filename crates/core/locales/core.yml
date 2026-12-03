@@ -836,13 +836,21 @@ upd.title:
   ru: "Quest Sideloader %{version}"
   uk: "Quest Sideloader %{version}"
 upd.downloading:
-  en: "Downloading the installer"
-  ru: "Скачивается установщик"
-  uk: "Завантажується інсталятор"
+  en: "Downloading the update"
+  ru: "Скачивается обновление"
+  uk: "Завантажується оновлення"
 upd.ready:
-  en: "Installer downloaded"
-  ru: "Установщик скачан"
-  uk: "Інсталятор завантажено"
+  en: "Update ready"
+  ru: "Обновление готово"
+  uk: "Оновлення готове"
+upd.no_binary:
+  en: "The release archive has no quest-sideloader file"
+  ru: "В архиве релиза нет файла quest-sideloader"
+  uk: "В архіві релізу немає файлу quest-sideloader"
+upd.no_bundle:
+  en: "Couldn't find Quest Sideloader.app"
+  ru: "Не найден Quest Sideloader.app"
+  uk: "Не знайдено Quest Sideloader.app"
 rc.bad_sum:
   en: "%{file} doesn't match its checksum on rclone.org, so the app deleted it"
   ru: "%{file} не совпадает с контрольной суммой на rclone.org, поэтому приложение его удалило"

@@ -2440,9 +2440,9 @@ upd.install:
   ru: "Обновить до %{version}"
   uk: "Оновити до %{version}"
 upd.install_hint:
-  en: "Downloads the installer from GitHub and checks it. The app then closes, updates and opens again; settings and data stay."
-  ru: "Скачает установщик с GitHub и проверит его. Потом программа закроется, обновится и откроется снова. Настройки и данные останутся."
-  uk: "Завантажить інсталятор з GitHub і перевірить його. Потім програма закриється, оновиться й відкриється знову. Налаштування та дані залишаться."
+  en: "Downloads the new version from GitHub and checks it. The app then closes and opens again updated; settings and data stay."
+  ru: "Скачает новую версию с GitHub и проверит её. Потом программа закроется и откроется уже обновлённой. Настройки и данные останутся."
+  uk: "Завантажить нову версію з GitHub і перевірить її. Потім програма закриється й відкриється вже оновленою. Налаштування та дані залишаться."
 upd.busy_title:
   en: "Update now?"
   ru: "Обновить сейчас?"
@@ -2451,6 +2451,22 @@ upd.busy_text:
   en: "Some tasks are still running: %{n}. The app closes to update, and they stop. An unfinished download can be resumed later."
   ru: "Ещё идут задачи: %{n}. Для обновления программа закроется, и они прервутся. Недокачанную загрузку можно будет продолжить."
   uk: "Ще виконуються завдання: %{n}. Для оновлення програма закриється, і вони перервуться. Недокачане завантаження можна буде продовжити."
+upd.restart_title:
+  en: "Restart now?"
+  ru: "Перезапустить сейчас?"
+  uk: "Перезапустити зараз?"
+upd.restart_text:
+  en: "Version %{version} is installed. Some tasks are still running: %{n}; a restart stops them. Otherwise the new version starts next time you open the app."
+  ru: "Версия %{version} уже установлена. Ещё идут задачи: %{n}, перезапуск их прервёт. Если не перезапускать, новая версия запустится при следующем открытии."
+  uk: "Версія %{version} вже встановлена. Ще виконуються завдання: %{n}, перезапуск їх перерве. Якщо не перезапускати, нова версія запуститься під час наступного відкриття."
+upd.restart_ok:
+  en: "Restart"
+  ru: "Перезапустить"
+  uk: "Перезапустити"
+upd.restart_later:
+  en: "Later"
+  ru: "Позже"
+  uk: "Пізніше"
 upd.busy_ok:
   en: "Close and update"
   ru: "Закрыть и обновить"

@@ -157,7 +157,7 @@ impl State {
 	}
 
 	pub(super) fn download_app_update(&mut self, release: crate::app_update::AppRelease) {
-		let Some(asset) = release.setup else {
+		let Some(package) = release.package else {
 			return;
 		};
 		let id = self.new_task_id();
@@ -185,13 +185,13 @@ impl State {
 		);
 		let handle = tokio::spawn(async move {
 			let progress = |n, total| t.bytes(n, total);
-			match crate::app_update::download_setup(&asset, &dir, &progress).await {
-				Ok(file) => {
+			match crate::app_update::download(&package, &dir, &progress).await {
+				Ok(ready) => {
 					t.finish(TaskState::Done, Some(t!("upd.ready").into_owned()), None);
-					sink.emit(Event::AppUpdateReady(file));
+					sink.emit(Event::AppUpdateReady(ready));
 				}
 				Err(e) => {
-					tracing::error!("couldn't download {}: {e}", asset.name);
+					tracing::error!("couldn't update from {}: {e}", package.name);
 					t.finish(TaskState::Failed(e), None, None);
 				}
 			}

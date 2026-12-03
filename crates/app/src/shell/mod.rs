@@ -28,7 +28,7 @@ use gpui_kit::*;
 use quest_sideloader_core::adb::{
 	Controller, ControllerSide, DeviceDetails, DeviceEntry, DeviceInfo, DeviceState,
 };
-use quest_sideloader_core::app_update::AppRelease;
+use quest_sideloader_core::app_update::{AppRelease, ReadyUpdate};
 use quest_sideloader_core::{
 	AdbStatus, AppPaths, CatalogStatus, Command, Engine, Event, Settings, TaskId, TaskKind,
 	TaskSnapshot, TaskState, format_bytes,
@@ -115,6 +115,8 @@ pub struct Shell {
 	app_update: Option<AppRelease>,
 	/// The installer of `app_update` is being downloaded.
 	update_downloading: bool,
+	/// Downloaded and checked; on Linux and macOS already swapped in.
+	update_ready: Option<ReadyUpdate>,
 	title: String,
 	tab: Tab,
 	adb: Option<AdbStatus>,
@@ -365,6 +367,7 @@ impl Shell {
 			copies,
 			app_update: None,
 			update_downloading: false,
+			update_ready: None,
 			title: String::new(),
 			tab: ui.tab.unwrap_or(Tab::Headset),
 			adb: None,

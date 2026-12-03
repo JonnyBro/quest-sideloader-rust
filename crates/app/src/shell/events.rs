@@ -164,7 +164,11 @@ impl Shell {
 				self.app_update = Some(release);
 				cx.notify();
 			}
-			Event::AppUpdateReady(file) => self.run_update(file, window, cx),
+			Event::AppUpdateReady(ready) => {
+				self.update_ready = Some(ready);
+				self.run_update(window, cx);
+				cx.notify();
+			}
 			Event::RenameAnalysis { id, result } => {
 				self.rename
 					.update(cx, |r, cx| r.on_analysis(id, result, window, cx));
@@ -326,47 +330,71 @@ impl Shell {
 	}
 
 	/// Closing the app stops running tasks, so the user confirms first.
-	pub(super) fn run_update(
-		&mut self,
-		file: PathBuf,
-		window: &mut Window,
-		cx: &mut Context<Self>,
-	) {
+	pub(super) fn run_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+		let Some(ready) = self.update_ready.clone() else {
+			return;
+		};
 		let running = self.active_tasks().count();
 		if running == 0 {
-			self.start_setup(&file, window, cx);
+			self.finish_update(&ready, window, cx);
 			return;
 		}
+		let version = self
+			.app_update
+			.as_ref()
+			.map(|r| r.version.clone())
+			.unwrap_or_default();
 		let shell = cx.entity().downgrade();
 		window.open_alert_dialog(cx, move |alert, _, _| {
-			let (shell, file) = (shell.clone(), file.clone());
-			alert
-				.title(t!("upd.busy_title").into_owned())
-				.description(t!("upd.busy_text", n = running).into_owned())
-				.confirm()
-				.ok_text(t!("upd.busy_ok").into_owned())
-				.cancel_text(t!("common.cancel").into_owned())
-				.on_ok(move |_, window, cx| {
-					let _ = shell.update(cx, |this, cx| this.start_setup(&file, window, cx));
-					true
-				})
+			let (shell, ready) = (shell.clone(), ready.clone());
+			let alert = match &ready {
+				ReadyUpdate::RunInstaller(_) => alert
+					.title(t!("upd.busy_title").into_owned())
+					.description(t!("upd.busy_text", n = running).into_owned())
+					.ok_text(t!("upd.busy_ok").into_owned())
+					.cancel_text(t!("common.cancel").into_owned()),
+				ReadyUpdate::Restart(_) => alert
+					.title(t!("upd.restart_title").into_owned())
+					.description(
+						t!("upd.restart_text", version = version, n = running).into_owned(),
+					)
+					.ok_text(t!("upd.restart_ok").into_owned())
+					.cancel_text(t!("upd.restart_later").into_owned()),
+			};
+			alert.confirm().on_ok(move |_, window, cx| {
+				let _ = shell.update(cx, |this, cx| this.finish_update(&ready, window, cx));
+				true
+			})
 		});
 	}
 
-	fn start_setup(&mut self, file: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) {
-		let started = std::process::Command::new(file)
-			.args([
-				"/SILENT",
-				"/SUPPRESSMSGBOXES",
-				"/NORESTART",
-				"/CLOSEAPPLICATIONS",
-				"/relaunch=1",
-			])
-			.spawn();
+	fn finish_update(&mut self, ready: &ReadyUpdate, window: &mut Window, cx: &mut Context<Self>) {
+		let (program, started) = match ready {
+			ReadyUpdate::RunInstaller(setup) => (
+				setup,
+				std::process::Command::new(setup)
+					.args([
+						"/SILENT",
+						"/SUPPRESSMSGBOXES",
+						"/NORESTART",
+						"/CLOSEAPPLICATIONS",
+						"/relaunch=1",
+					])
+					.spawn(),
+			),
+			// The pause lets this copy exit before the new one reads the settings.
+			ReadyUpdate::Restart(exe) => (
+				exe,
+				std::process::Command::new("sh")
+					.args(["-c", "sleep 1; exec \"$0\""])
+					.arg(exe)
+					.spawn(),
+			),
+		};
 		match started {
 			Ok(_) => cx.quit(),
 			Err(e) => {
-				tracing::error!("couldn't start {}: {e}", file.display());
+				tracing::error!("couldn't start {}: {e}", program.display());
 				let text = t!("upd.run_failed", error = e).into_owned();
 				self.notify(Notification::error(text), window, cx);
 			}
