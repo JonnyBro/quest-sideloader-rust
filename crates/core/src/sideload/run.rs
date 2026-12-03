@@ -59,6 +59,8 @@ pub async fn run_default(
 		device.install_apk(&apk.path, streaming, &progress).await?;
 	}
 	for obb in &plan.obbs {
+		// OBB names contain the version, so old files would stay next to the new.
+		device.remove_dir(&obb.remote_dir()).await?;
 		report(Update::Stage(
 			t!("run.copying_obb", package = obb.package).into_owned(),
 		));

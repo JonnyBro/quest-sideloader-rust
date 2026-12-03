@@ -314,7 +314,7 @@ impl Device {
 				source,
 			})?
 			.is_dir();
-		if is_protected(remote) {
+		if is_protected(remote, is_dir) {
 			self.push_through_temp(local, is_dir, remote, progress)
 				.await
 		} else {
@@ -520,10 +520,20 @@ impl Device {
 	}
 }
 
-fn is_protected(remote: &str) -> bool {
-	["/sdcard/Android/data/", "/sdcard/Android/obb/"]
+/// Shared storage ignores case. A folder pushed onto one of the parents can
+/// hold files for `data` or `obb` too.
+fn is_protected(remote: &str, is_dir: bool) -> bool {
+	let remote = remote.to_ascii_lowercase();
+	["/sdcard/android/data/", "/sdcard/android/obb/"]
 		.iter()
 		.any(|dir| remote.starts_with(dir))
+		|| (is_dir
+			&& [
+				"/sdcard/android",
+				"/sdcard/android/data",
+				"/sdcard/android/obb",
+			]
+			.contains(&remote.as_str()))
 }
 
 /// Packets can split a character in two, so an incomplete one at the end
@@ -741,6 +751,15 @@ mod tests {
 			)
 		);
 		assert_eq!(sent.into_inner(), 10);
+	}
+
+	#[test]
+	fn protected_targets() {
+		assert!(is_protected("/sdcard/Android/obb/com.x/main.obb", false));
+		assert!(is_protected("/sdcard/android/data/com.x", true));
+		assert!(is_protected("/sdcard/android", true));
+		assert!(!is_protected("/sdcard/Android", false));
+		assert!(!is_protected("/sdcard/Download", true));
 	}
 
 	#[tokio::test]

@@ -168,7 +168,9 @@ pub(super) async fn install_from(
 
 	let mut _temp = None;
 	let plan = match source {
-		Source::Apk(path) => blocking(move || InstallPlan::from_apk(&path)).await?,
+		Source::Apk(path) => {
+			blocking(move || InstallPlan::from_apk(&path)?.with_script_beside(&path)).await?
+		}
 		Source::Folder(path) => blocking(move || InstallPlan::from_folder(&path)).await?,
 		Source::Zip(path) => {
 			tracker.stage(t!("inst.extracting"));
@@ -230,8 +232,17 @@ pub(super) async fn install_from(
 		}
 	};
 
-	if let (Some(root), Some(package)) = (&ctx.backups, plan.package()) {
-		back_up_before_update(ctx, tracker, root, package, &plan.title).await;
+	if let Some(root) = &ctx.backups {
+		if let Some(package) = plan.package() {
+			back_up_before_update(ctx, tracker, root, package, &plan.title).await;
+		}
+		if let Some(actions) = &actions {
+			let actions = actions.clone();
+			let mut touched =
+				blocking(move || Ok(script::touched_saves(actions.iter().map(|(_, a)| a)))).await?;
+			touched.retain(|p| Some(p.as_str()) != plan.package());
+			back_up_touched(ctx, tracker, root, &touched).await?;
+		}
 	}
 
 	let report = |u| tracker.report(u);
@@ -300,6 +311,44 @@ async fn back_up_before_update(
 			t!("inst.backup_failed", error = e).into_owned(),
 		)),
 	}
+}
+
+/// Saves of other games the script changes. A patch can replace them whole, so
+/// unlike an update it doesn't run without the backup.
+async fn back_up_touched(
+	ctx: &InstallContext,
+	tracker: &Tracker,
+	root: &Path,
+	packages: &[String],
+) -> Result<(), SideloadError> {
+	if packages.is_empty() {
+		return Ok(());
+	}
+	let installed = ctx.device.third_party_packages().await?;
+	for app in installed.iter().filter(|p| packages.contains(&p.name)) {
+		tracker.stage(t!("inst.backing_up"));
+		let progress = |n| tracker.bytes(n, None);
+		match crate::saves::back_up(
+			&ctx.device,
+			root,
+			&app.name,
+			&app.name,
+			app.version_code,
+			&progress,
+		)
+		.await
+		{
+			Ok(_) => ctx.sink.emit(Event::BackupsChanged),
+			Err(crate::saves::SaveError::NothingToBackUp(_)) => {}
+			Err(e) => {
+				return Err(SideloadError::Backup {
+					package: app.name.clone(),
+					message: e.to_string(),
+				});
+			}
+		}
+	}
+	Ok(())
 }
 
 /// Unpacks a `_data.7z` next to install.txt in folders installed by hand; mirror
@@ -551,6 +600,71 @@ mod tests {
 			rec.shell
 		);
 		assert!(s.release.is_dir(), "the user's folder stays");
+	}
+
+	#[test]
+	fn patch_with_an_empty_apk_backs_up_the_saves_it_replaces() {
+		const SAVE: &str = "/sdcard/Android/data/com.other.game/files/PlayerData.dat";
+		let s = setup("adb push android /sdcard/\n");
+		std::fs::remove_dir_all(s.release.join("com.example.game")).unwrap();
+		std::fs::write(s.release.join("com.other.game.apk"), b"").unwrap();
+		let files = s.release.join("android/data/com.other.game/files");
+		std::fs::create_dir_all(&files).unwrap();
+		std::fs::write(files.join("PlayerData.dat"), b"clean").unwrap();
+		{
+			let mut rec = s.fake.recorded.lock().unwrap();
+			rec.installed = vec![("com.other.game".into(), 7)];
+			rec.device_files = vec![(SAVE.into(), b"progress".to_vec())];
+			rec.run_as_refused = true;
+		}
+
+		s.engine.send(Command::Install {
+			serial: "SER1".into(),
+			path: s.release.clone(),
+			streaming: true,
+		});
+		let id = wait_for(&s.engine, |e| match e {
+			Event::ScriptReview { task, .. } => Some(task),
+			_ => None,
+		});
+		s.engine.send(Command::ReviewScript {
+			task: id,
+			decision: ReviewDecision::RunAll,
+		});
+		assert_eq!(finished_state(&s.engine, id), TaskState::Done);
+
+		let root = AppPaths::under(s._dir.path().join("app")).backups_dir();
+		let backups = crate::saves::list(&root);
+		assert_eq!(backups.len(), 1);
+		assert_eq!(backups[0].meta.package, "com.other.game");
+		assert_eq!(backups[0].meta.bytes, b"progress".len() as u64);
+		assert_eq!(
+			s.fake.recorded.lock().unwrap().pushed,
+			[(
+				"/sdcard/android/data/com.other.game/files/PlayerData.dat".to_owned(),
+				b"clean".to_vec()
+			)]
+		);
+	}
+
+	#[test]
+	fn old_obb_is_removed_before_the_new_one() {
+		let s = setup("");
+		s.engine.send(Command::Install {
+			serial: "SER1".into(),
+			path: s.release.join("com.example.game"),
+			streaming: true,
+		});
+		let id = wait_for(&s.engine, |e| match e {
+			Event::TaskUpdated(t) => Some(t.id),
+			_ => None,
+		});
+		assert_eq!(finished_state(&s.engine, id), TaskState::Done);
+		let rec = s.fake.recorded.lock().unwrap();
+		let position = |start: &str| rec.shell.iter().position(|c| c.starts_with(start));
+		let removed = position("rm -rf /sdcard/Android/obb/com.example.game");
+		let moved = position("mkdir -p /sdcard/Android/obb ");
+		assert!(removed.is_some() && removed < moved, "{:?}", rec.shell);
 	}
 
 	#[test]
