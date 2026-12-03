@@ -113,6 +113,8 @@ pub struct Shell {
 	/// Renamed copies made here; they get a badge and lead the restore list.
 	copies: HashSet<String>,
 	app_update: Option<AppRelease>,
+	/// The installer of `app_update` is being downloaded.
+	update_downloading: bool,
 	title: String,
 	tab: Tab,
 	adb: Option<AdbStatus>,
@@ -362,6 +364,7 @@ impl Shell {
 			review_open: None,
 			copies,
 			app_update: None,
+			update_downloading: false,
 			title: String::new(),
 			tab: ui.tab.unwrap_or(Tab::Headset),
 			adb: None,

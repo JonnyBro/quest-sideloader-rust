@@ -1575,6 +1575,10 @@ tasks.clear:
   en: "Clear finished"
   ru: "Убрать завершённые"
   uk: "Прибрати завершені"
+tasks.kind_app_update:
+  en: "app update"
+  ru: "обновление программы"
+  uk: "оновлення програми"
 tasks.kind_download_install:
   en: "download and install, %{serial}"
   ru: "загрузка и установка, %{serial}"
@@ -2431,6 +2435,30 @@ upd.available:
   en: "Version %{version} is out"
   ru: "Вышла версия %{version}"
   uk: "Вийшла версія %{version}"
+upd.install:
+  en: "Update to %{version}"
+  ru: "Обновить до %{version}"
+  uk: "Оновити до %{version}"
+upd.install_hint:
+  en: "Downloads the installer from GitHub and checks it. The app then closes, updates and opens again; settings and data stay."
+  ru: "Скачает установщик с GitHub и проверит его. Потом программа закроется, обновится и откроется снова. Настройки и данные останутся."
+  uk: "Завантажить інсталятор з GitHub і перевірить його. Потім програма закриється, оновиться й відкриється знову. Налаштування та дані залишаться."
+upd.busy_title:
+  en: "Update now?"
+  ru: "Обновить сейчас?"
+  uk: "Оновити зараз?"
+upd.busy_text:
+  en: "Some tasks are still running: %{n}. The app closes to update, and they stop. An unfinished download can be resumed later."
+  ru: "Ещё идут задачи: %{n}. Для обновления программа закроется, и они прервутся. Недокачанную загрузку можно будет продолжить."
+  uk: "Ще виконуються завдання: %{n}. Для оновлення програма закриється, і вони перервуться. Недокачане завантаження можна буде продовжити."
+upd.busy_ok:
+  en: "Close and update"
+  ru: "Закрыть и обновить"
+  uk: "Закрити й оновити"
+upd.run_failed:
+  en: "Couldn't start the installer: %{error}"
+  ru: "Не удалось запустить установщик: %{error}"
+  uk: "Не вдалося запустити інсталятор: %{error}"
 upd.hint:
   en: "Open the release page on GitHub"
   ru: "Открыть страницу релиза на GitHub"

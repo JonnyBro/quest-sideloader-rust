@@ -40,6 +40,8 @@ pub enum Command {
 	ListBackups,
 	/// Answered with [`Event::AppUpdate`] when GitHub has a newer release.
 	CheckAppUpdate,
+	/// Downloads the installer of `release`; answered with [`Event::AppUpdateReady`].
+	DownloadAppUpdate(crate::app_update::AppRelease),
 	/// Answered with [`Event::Downloads`].
 	ListDownloads,
 	/// Or what an unfinished download of it left.
@@ -284,6 +286,8 @@ pub enum Event {
 	},
 	Backups(Vec<crate::saves::Backup>),
 	AppUpdate(crate::app_update::AppRelease),
+	/// The checked installer, ready to run.
+	AppUpdateReady(std::path::PathBuf),
 	Leftovers {
 		serial: String,
 		result: std::result::Result<Vec<crate::adb::Leftover>, String>,

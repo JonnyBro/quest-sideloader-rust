@@ -365,6 +365,7 @@ pub(super) async fn run(
 					}
 				});
 			}
+			Command::DownloadAppUpdate(release) => state.download_app_update(release),
 			Command::ListBackups => {
 				let (root, sink) = (state.paths.backups_dir(), state.sink.clone());
 				tokio::task::spawn_blocking(move || {
