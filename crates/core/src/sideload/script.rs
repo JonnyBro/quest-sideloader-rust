@@ -4,6 +4,9 @@
 use rust_i18n::t;
 use std::path::{Component, Path, PathBuf};
 
+use super::is_package_name;
+use crate::adb::list_files;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
 	Install { apk: PathBuf },
@@ -80,6 +83,65 @@ impl ScriptAnalysis {
 				_ => None,
 			})
 			.collect()
+	}
+}
+
+/// Apps whose saves the actions can change. Small pushed files are searched for
+/// paths too, since patches push a shell script and run it.
+pub fn touched_saves<'a>(actions: impl IntoIterator<Item = &'a Action>) -> Vec<String> {
+	const MAX_SCRIPT: u64 = 64 * 1024;
+	let mut packages = Vec::new();
+	for action in actions {
+		match action {
+			Action::Install { .. } => {}
+			Action::Uninstall { package } => add_package(package, &mut packages),
+			Action::Shell { command } => find_data_packages(command, &mut packages),
+			Action::Push { local, remote } if local.is_dir() => {
+				let name = local
+					.file_name()
+					.map(|n| n.to_string_lossy().into_owned())
+					.unwrap_or_default();
+				// adb puts the folder inside the target or makes it the target,
+				// depending on what the headset has.
+				for file in list_files(local).unwrap_or_default() {
+					for path in [
+						format!("{remote}/{}", file.relative),
+						format!("{remote}/{name}/{}", file.relative),
+					] {
+						find_data_packages(&path, &mut packages);
+					}
+				}
+			}
+			Action::Push { local, remote } => {
+				let name = local.file_name().unwrap_or_default().to_string_lossy();
+				find_data_packages(&format!("{remote}/{name}"), &mut packages);
+				if std::fs::metadata(local).is_ok_and(|m| m.len() <= MAX_SCRIPT)
+					&& let Ok(bytes) = std::fs::read(local)
+				{
+					find_data_packages(&String::from_utf8_lossy(&bytes), &mut packages);
+				}
+			}
+		}
+	}
+	packages
+}
+
+fn add_package(package: &str, packages: &mut Vec<String>) {
+	if is_package_name(package) && !packages.iter().any(|p| p == package) {
+		packages.push(package.to_owned());
+	}
+}
+
+/// Shared storage ignores case, so `android/data` counts as well.
+fn find_data_packages(text: &str, packages: &mut Vec<String>) {
+	const DATA: &str = "/android/data/";
+	let lower = text.to_ascii_lowercase();
+	for (at, _) in lower.match_indices(DATA) {
+		let rest = &text[at + DATA.len()..];
+		let end = rest
+			.find(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '_'))
+			.unwrap_or(rest.len());
+		add_package(&rest[..end], packages);
 	}
 }
 
@@ -196,11 +258,19 @@ impl Context<'_> {
 			remote: remote_norm.clone(),
 		};
 
+		let suspicious = |action: Action, reason: String| {
+			let mut saves = touched_saves([&action]);
+			saves.retain(|p| Some(p.as_str()) != self.package);
+			let reason = if saves.is_empty() {
+				reason
+			} else {
+				t!("scr.changes_saves", packages = saves.join(", ")).into_owned()
+			};
+			command(action, Verdict::Suspicious(reason))
+		};
+
 		let Some(package) = self.package else {
-			return command(
-				action,
-				Verdict::Suspicious(t!("scr.no_package_target").into_owned()),
-			);
+			return suspicious(action, t!("scr.no_package_target").into_owned());
 		};
 		// `adb push com.game /sdcard/Android/obb/` creates obb/com.game itself.
 		let into_parent = ["/sdcard/Android/obb", "/sdcard/Android/data"]
@@ -209,9 +279,9 @@ impl Context<'_> {
 		if into_parent || is_game_path(&remote_norm, package) {
 			command(action, Verdict::Safe)
 		} else {
-			command(
+			suspicious(
 				action,
-				Verdict::Suspicious(t!("scr.writes_outside", path = remote_norm).into_owned()),
+				t!("scr.writes_outside", path = remote_norm).into_owned(),
 			)
 		}
 	}
@@ -561,6 +631,34 @@ mod tests {
 			None,
 		);
 		assert!(analysis.needs_review());
+	}
+
+	#[test]
+	fn finds_saves_that_patches_change() {
+		let dir = tempfile::tempdir().unwrap();
+		let files = dir.path().join("android/data/com.a.game/files");
+		std::fs::create_dir_all(&files).unwrap();
+		std::fs::write(files.join("PlayerData.dat"), b"{}").unwrap();
+		std::fs::write(
+			dir.path().join("patch.sh"),
+			b"sed -i 's/1/3/' /sdcard/Android/data/com.b.game/files/PlayerData.dat\n",
+		)
+		.unwrap();
+
+		let text = "adb push android /sdcard/\n\
+			adb push patch.sh /data/local/tmp/patch.sh\n\
+			adb shell rm /sdcard/Android/data/com.c.game/files/x\n\
+			adb uninstall com.d.game\n";
+		let analysis = analyze(text, dir.path(), None);
+		let Some(Verdict::Suspicious(reason)) = analysis.lines[0].verdict() else {
+			panic!("{analysis:#?}");
+		};
+		assert!(reason.contains("com.a.game"), "{reason}");
+		let actions = analysis.actions(true);
+		assert_eq!(
+			touched_saves(actions.iter().map(|(_, a)| a)),
+			["com.a.game", "com.b.game", "com.c.game", "com.d.game"]
+		);
 	}
 
 	#[test]

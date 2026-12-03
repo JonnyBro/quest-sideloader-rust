@@ -37,6 +37,9 @@ pub enum SideloadError {
 	#[error("{}", rust_i18n::t!("err.sl_script", line = .line, message = .message))]
 	Script { line: usize, message: String },
 
+	#[error("{}", rust_i18n::t!("err.sl_backup", package = .package, message = .message))]
+	Backup { package: String, message: String },
+
 	#[error("{}", rust_i18n::t!("err.sl_cancelled"))]
 	Cancelled,
 

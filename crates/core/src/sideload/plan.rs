@@ -1,5 +1,7 @@
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use super::script::{self, Action};
 use super::{SideloadError, io_err};
 use crate::adb::list_files;
 
@@ -133,6 +135,30 @@ impl InstallPlan {
 		})
 	}
 
+	/// Uses the install.txt next to `apk`, if it installs that APK. One that
+	/// doesn't may belong to something else in the same folder.
+	pub fn with_script_beside(mut self, apk: &Path) -> Result<Self, SideloadError> {
+		for entry in sorted_entries(&self.root)? {
+			let path = entry.path();
+			if !entry.file_name().eq_ignore_ascii_case("install.txt") || !path.is_file() {
+				continue;
+			}
+			let bytes = std::fs::read(&path).map_err(io_err(&path))?;
+			let text = String::from_utf8_lossy(&bytes);
+			let installs_it = script::analyze(&text, &self.root, self.package())
+				.actions(true)
+				.iter()
+				.any(|(_, action)| {
+					matches!(action, Action::Install { apk: named } if named.file_name() == apk.file_name())
+				});
+			if installs_it {
+				self.script = Some(path);
+				break;
+			}
+		}
+		Ok(self)
+	}
+
 	pub fn from_folder(dir: &Path) -> Result<Self, SideloadError> {
 		let Some(game_dir) = find_game_dir(dir)? else {
 			// A bare OBB folder, e.g. "com.example.game" with only .obb files inside.
@@ -150,7 +176,7 @@ impl InstallPlan {
 			return Err(SideloadError::NothingToInstall(dir.to_path_buf()));
 		};
 
-		let mut apks = Vec::new();
+		let mut apk_paths = Vec::new();
 		let mut obbs = Vec::new();
 		let mut script = None;
 		for entry in sorted_entries(&game_dir)? {
@@ -161,7 +187,7 @@ impl InstallPlan {
 				if name.eq_ignore_ascii_case("install.txt") {
 					script = Some(path);
 				} else if extension(&path).as_deref() == Some("apk") {
-					apks.push(read_apk_meta(&path)?);
+					apk_paths.push(path);
 				}
 			} else if file_type.is_dir()
 				&& is_package_name(&name)
@@ -169,6 +195,16 @@ impl InstallPlan {
 			{
 				obbs.push(obb);
 			}
+		}
+
+		let mut apks = Vec::new();
+		for path in apk_paths {
+			// Patches ship an empty or text file as the APK and do the work in
+			// install.txt.
+			if script.is_some() && !is_zip(&path)? {
+				continue;
+			}
+			apks.push(read_apk_meta(&path)?);
 		}
 
 		let title = apks
@@ -219,6 +255,14 @@ fn has_payload(dir: &Path) -> Result<bool, SideloadError> {
 		}
 	}
 	Ok(false)
+}
+
+fn is_zip(path: &Path) -> Result<bool, SideloadError> {
+	let mut magic = Vec::new();
+	std::fs::File::open(path)
+		.and_then(|file| file.take(2).read_to_end(&mut magic))
+		.map_err(io_err(path))?;
+	Ok(magic == b"PK")
 }
 
 fn sorted_entries(dir: &Path) -> Result<Vec<std::fs::DirEntry>, SideloadError> {
@@ -360,6 +404,43 @@ mod tests {
 		assert_eq!(plan.script, Some(release.join("Install.txt")));
 		assert_eq!(plan.obbs.len(), 1);
 		assert_eq!(plan.title, "Some Game v1");
+	}
+
+	#[test]
+	fn placeholder_apk_is_skipped_only_with_a_script() {
+		let dir = tempfile::tempdir().unwrap();
+		std::fs::write(dir.path().join("com.example.game.apk"), b"").unwrap();
+		assert!(matches!(
+			InstallPlan::from_folder(dir.path()),
+			Err(SideloadError::Apk { .. })
+		));
+
+		std::fs::write(dir.path().join("install.txt"), b"adb push x /sdcard/").unwrap();
+		let plan = InstallPlan::from_folder(dir.path()).unwrap();
+		assert!(plan.apks.is_empty());
+		assert!(plan.script.is_some());
+	}
+
+	#[test]
+	fn script_beside_an_apk_counts_when_it_installs_it() {
+		let dir = tempfile::tempdir().unwrap();
+		let script = dir.path().join("Install.txt");
+		std::fs::write(&script, b"adb install -r game.apk\n").unwrap();
+		let plan = InstallPlan {
+			root: dir.path().to_path_buf(),
+			title: "Game".into(),
+			apks: Vec::new(),
+			obbs: Vec::new(),
+			script: None,
+		};
+		let found = |apk: &str| {
+			plan.clone()
+				.with_script_beside(&dir.path().join(apk))
+				.unwrap()
+				.script
+		};
+		assert_eq!(found("game.apk"), Some(script));
+		assert_eq!(found("other.apk"), None);
 	}
 
 	#[test]

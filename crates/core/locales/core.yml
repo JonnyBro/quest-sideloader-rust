@@ -455,6 +455,10 @@ err.sl_script:
   en: "install.txt line %{line}: %{message}"
   ru: "install.txt, строка %{line}: %{message}"
   uk: "install.txt, рядок %{line}: %{message}"
+err.sl_backup:
+  en: "couldn't back up the saves of %{package}, so nothing was installed: %{message}"
+  ru: "не удалось сделать бэкап сохранений %{package}, поэтому ничего не установлено: %{message}"
+  uk: "не вдалося зробити резервну копію збережень %{package}, тому нічого не встановлено: %{message}"
 err.sl_cancelled:
   en: "installation was cancelled"
   ru: "установка отменена"
@@ -639,6 +643,10 @@ scr.no_package_target:
   en: "the game's package name is unknown, so the target can't be checked"
   ru: "имя пакета игры неизвестно, поэтому путь назначения не проверить"
   uk: "назва пакета гри невідома, тому шлях призначення не перевірити"
+scr.changes_saves:
+  en: "can change the saves of %{packages}"
+  ru: "может изменить сохранения %{packages}"
+  uk: "може змінити збереження %{packages}"
 scr.writes_outside:
   en: "writes to %{path}, outside this game's folders"
   ru: "пишет в %{path}, за пределами папок этой игры"
