@@ -186,9 +186,7 @@ impl Shell {
 				.cursor_pointer()
 				.child(Icon::from(AppIcon::Downloads).small())
 				.child(div().truncate().child(text))
-				.on_click(
-					cx.listener(|this, _, window, cx| this.set_tab(Tab::Downloads, window, cx)),
-				)
+				.on_click(cx.listener(|this, _, window, cx| this.open_logs(window, cx)))
 		});
 
 		h_flex()
@@ -308,22 +306,31 @@ impl Shell {
 						cx.notify();
 					})),
 			);
-		v_flex()
+		let log = v_flex().flex_1().min_w_0().h_full().child(toolbar).child(
+			div().flex_1().min_h_0().child(
+				Editor::new(&self.log_view)
+					.readonly(true)
+					.bordered(false)
+					.appearance(false)
+					.h_full(),
+			),
+		);
+		h_flex()
 			.h(px(LOGS_HEIGHT))
 			.flex_shrink_0()
 			.border_t_1()
 			.border_color(theme.border)
 			.bg(theme.sidebar)
-			.child(toolbar)
 			.child(
-				div().flex_1().min_h_0().child(
-					Editor::new(&self.log_view)
-						.readonly(true)
-						.bordered(false)
-						.appearance(false)
-						.h_full(),
-				),
+				div()
+					.w(px(TASKS_WIDTH))
+					.flex_shrink_0()
+					.h_full()
+					.border_r_1()
+					.border_color(theme.border)
+					.child(self.tasks_view.clone()),
 			)
+			.child(log)
 	}
 }
 

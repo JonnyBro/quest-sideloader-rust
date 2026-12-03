@@ -1,6 +1,7 @@
 rust_i18n::i18n!("locales", fallback = "en");
 
 pub mod adb;
+pub mod app_label;
 pub mod app_update;
 pub mod archive;
 pub mod catalog;

@@ -1563,6 +1563,14 @@ dl.delete_text:
   en: "%{name} (%{size}) will be removed from the downloads folder. It stays on the headset if it is installed."
   ru: "%{name} (%{size}) будет удалён из папки загрузок. На шлеме он останется, если установлен."
   uk: "%{name} (%{size}) буде видалено з теки завантажень. На шоломі він залишиться, якщо встановлений."
+tasks.title:
+  en: "Tasks"
+  ru: "Задачи"
+  uk: "Завдання"
+tasks.none:
+  en: "No tasks yet. Downloads, installs and backups show up here."
+  ru: "Задач пока нет. Здесь появятся загрузки, установки и бэкапы."
+  uk: "Завдань поки немає. Тут з'являться завантаження, встановлення та резервні копії."
 tasks.clear:
   en: "Clear finished"
   ru: "Убрать завершённые"
@@ -2196,9 +2204,9 @@ logs.button_errors:
   ru: "Логи (%{n})"
   uk: "Журнал (%{n})"
 logs.button_hint:
-  en: "Recent log lines. Turns red when something fails."
-  ru: "Последние строки лога. Кнопка краснеет, если что-то пошло не так."
-  uk: "Останні рядки журналу. Кнопка червоніє, якщо щось пішло не так."
+  en: "Tasks and recent log lines. Turns red when something fails."
+  ru: "Задачи и последние строки лога. Кнопка краснеет, если что-то пошло не так."
+  uk: "Завдання та останні рядки журналу. Кнопка червоніє, якщо щось пішло не так."
 logs.count:
   en: "%{n} line(s)"
   ru: "строк: %{n}"

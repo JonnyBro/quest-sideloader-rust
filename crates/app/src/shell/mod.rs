@@ -52,9 +52,11 @@ use crate::views::headset::{HeadsetEvent, HeadsetView};
 use crate::views::inspector::InspectorView;
 use crate::views::rename::RenameView;
 use crate::views::settings::{SettingsEvent, SettingsView};
+use crate::views::tasks::{TasksMode, TasksView};
 use quest_sideloader_core::rename::KeyStore;
 
-const LOGS_HEIGHT: f32 = 240.;
+const LOGS_HEIGHT: f32 = 300.;
+const TASKS_WIDTH: f32 = 440.;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tab {
@@ -124,6 +126,7 @@ pub struct Shell {
 	catalog: Entity<CatalogView>,
 	settings_view: Entity<SettingsView>,
 	downloads: Entity<DownloadsView>,
+	tasks_view: Entity<TasksView>,
 	rename: Entity<RenameView>,
 	devices_view: Entity<DevicesView>,
 	inspector: Entity<InspectorView>,
@@ -253,6 +256,7 @@ impl Shell {
 		let downloads = cx.new(|cx| {
 			DownloadsView::new(engine.clone(), settings.downloads_dir.clone(), window, cx)
 		});
+		let tasks_view = cx.new(|_| TasksView::new(engine.clone(), TasksMode::All));
 		let rename = cx.new(|_| {
 			RenameView::new(
 				engine.clone(),
@@ -371,6 +375,7 @@ impl Shell {
 			catalog,
 			settings_view,
 			downloads,
+			tasks_view,
 			rename,
 			devices_view,
 			inspector,
@@ -610,7 +615,10 @@ impl Shell {
 			.selected_device()
 			.map(|d| (d.serial.clone(), d.display_name()));
 		let for_console = target.clone();
+		let for_tasks = target.clone();
 		self.downloads.update(cx, |d, cx| d.set_target(target, cx));
+		self.tasks_view
+			.update(cx, |t, cx| t.set_target(for_tasks, cx));
 		self.console
 			.update(cx, |c, cx| c.set_target(for_console, cx));
 		let state = (

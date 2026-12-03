@@ -40,6 +40,10 @@ pub(super) async fn run(
 	library.activate(settings.active_mirror().cloned());
 	let (slot_tx, mut slot_rx) = mpsc::unbounded_channel();
 	let (tool_tx, mut tool_rx) = mpsc::unbounded_channel::<Tool>();
+	let labels = crate::app_label::LabelCache::load(
+		paths.app_labels_file(),
+		paths.cache_dir().join("labels"),
+	);
 	let mut state = State {
 		paths,
 		settings,
@@ -53,6 +57,7 @@ pub(super) async fn run(
 		library,
 		queue: downloads::Queue::new(slot_tx),
 		upload_lock: Arc::default(),
+		labels: Arc::new(tokio::sync::Mutex::new(labels)),
 		tool_installed: tool_tx,
 		shells: HashMap::new(),
 	};
@@ -209,6 +214,18 @@ pub(super) async fn run(
 						(Err(e), _) | (_, Err(e)) => Err(e.to_string()),
 					};
 					sink.emit(Event::HeadsetDetails { serial, details });
+				});
+			}
+			Command::ReadAppLabels(serial) => {
+				let (device, sink) = (state.adb.device(serial.clone()), state.sink.clone());
+				let labels = state.labels.clone();
+				tokio::spawn(async move {
+					let packages = match device.third_party_packages().await {
+						Ok(packages) => packages,
+						Err(e) => return tracing::debug!("no app list for labels: {e}"),
+					};
+					let labels = labels.lock().await.labels(&device, &packages).await;
+					sink.emit(Event::AppLabels { serial, labels });
 				});
 			}
 			Command::LaunchApp { serial, package } => {

@@ -102,6 +102,8 @@ pub struct HeadsetView {
 	details: Option<Details>,
 	catalog: Option<Arc<Catalog>>,
 	names: HashMap<String, String>,
+	/// Names read from the APKs, for apps the catalog doesn't name.
+	labels: HashMap<String, String>,
 	backups: Vec<Backup>,
 	section: Section,
 	filter: Entity<InputState>,
@@ -141,6 +143,7 @@ impl HeadsetView {
 			details: None,
 			catalog: None,
 			names: HashMap::new(),
+			labels: HashMap::new(),
 			backups: Vec::new(),
 			section: Section::Apps,
 			filter,
@@ -251,6 +254,13 @@ impl HeadsetView {
 		cx.notify();
 	}
 
+	pub fn add_labels(&mut self, labels: HashMap<String, String>, cx: &mut Context<Self>) {
+		if labels.iter().any(|(p, l)| self.labels.get(p) != Some(l)) {
+			self.labels.extend(labels);
+			cx.notify();
+		}
+	}
+
 	pub fn set_backups(&mut self, backups: Vec<Backup>, cx: &mut Context<Self>) {
 		self.backups = backups;
 		cx.notify();
@@ -320,6 +330,7 @@ impl HeadsetView {
 			let name = self
 				.names
 				.get(&package.name)
+				.or_else(|| self.labels.get(&package.name))
 				.cloned()
 				.unwrap_or_else(|| package.name.clone());
 			if !needle.is_empty()
