@@ -212,7 +212,7 @@ pub(crate) async fn download(
 	file.flush().await.map_err(|e| e.to_string())
 }
 
-fn extract(archive: &Path, out: &Path) -> Result<(), String> {
+pub(crate) fn extract(archive: &Path, out: &Path) -> Result<(), String> {
 	let _ = std::fs::remove_dir_all(out);
 	let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
 	let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file))

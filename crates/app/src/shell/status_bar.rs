@@ -205,7 +205,12 @@ impl Shell {
 					.ghost()
 					.xsmall()
 					.text_color(theme.success);
-				if release.setup.is_some() {
+				if self.update_ready.is_some() {
+					button
+						.label(t!("upd.restart_ok"))
+						.tooltip(t!("upd.install_hint"))
+						.on_click(cx.listener(|this, _, window, cx| this.run_update(window, cx)))
+				} else if release.package.is_some() {
 					let release = release.clone();
 					button
 						.label(t!("upd.install", version = release.version))

@@ -1,30 +1,51 @@
-//! Whether a newer release of the app is out on GitHub, and fetching its
-//! Windows installer for copies that were installed with it.
+//! Whether a newer release of the app is out on GitHub, and updating to it:
+//! with the installer on Windows, by swapping files on Linux and macOS.
 
 use rust_i18n::t;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const LATEST_RELEASE_API: &str =
 	"https://api.github.com/repos/JonnyBro/quest-sideloader-rust/releases/latest";
+const BINARY: &str = "quest-sideloader";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppRelease {
 	/// Without the leading `v`, like `2.1.0`.
 	pub version: String,
 	pub url: String,
-	/// Only when this copy came from the installer and the release has one.
-	pub setup: Option<SetupAsset>,
+	/// Only when this copy can update itself and the release has a package for it.
+	pub package: Option<UpdatePackage>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PackageKind {
+	/// The Inno Setup installer, for copies it installed.
+	Installer,
+	/// `tar.gz` with the binary, swapped in place.
+	LinuxArchive,
+	/// `zip` with the app bundle, swapped in place.
+	MacArchive,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SetupAsset {
+pub struct UpdatePackage {
+	pub kind: PackageKind,
 	pub name: String,
 	pub url: String,
 	pub size: u64,
 	/// Lowercase hex.
 	pub sha256: String,
+}
+
+/// What to do once the package is downloaded and checked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadyUpdate {
+	RunInstaller(PathBuf),
+	/// The new version is already in place; this starts it.
+	Restart(PathBuf),
 }
 
 #[derive(Deserialize)]
@@ -66,23 +87,27 @@ pub async fn check() -> Result<Option<AppRelease>, String> {
 	if !is_newer(&latest.tag_name, env!("CARGO_PKG_VERSION")) {
 		return Ok(None);
 	}
-	let setup = installed_by_setup()
-		.then(|| setup_asset(&latest.assets))
-		.flatten();
+	let package = self_update_kind().and_then(|kind| find_package(&latest.assets, kind));
 	Ok(Some(AppRelease {
 		version: latest.tag_name.trim_start_matches('v').to_owned(),
 		url: latest.html_url,
-		setup,
+		package,
 	}))
 }
 
-/// Without a checksum the installer isn't run; the user gets the page instead.
-fn setup_asset(assets: &[Asset]) -> Option<SetupAsset> {
+/// Without a checksum nothing is installed; the user gets the page instead.
+fn find_package(assets: &[Asset], kind: PackageKind) -> Option<UpdatePackage> {
+	let (platform, suffix) = match kind {
+		PackageKind::Installer => ("windows-x86_64", "-setup.exe"),
+		PackageKind::LinuxArchive => ("linux-x86_64", ".tar.gz"),
+		PackageKind::MacArchive => ("macos-universal", ".zip"),
+	};
 	let asset = assets
 		.iter()
-		.find(|a| a.name.contains("windows-x86_64") && a.name.ends_with("-setup.exe"))?;
+		.find(|a| a.name.contains(platform) && a.name.ends_with(suffix))?;
 	let sha256 = asset.digest.as_deref()?.strip_prefix("sha256:")?;
-	Some(SetupAsset {
+	Some(UpdatePackage {
+		kind,
 		name: asset.name.clone(),
 		url: asset.browser_download_url.clone(),
 		size: asset.size,
@@ -90,38 +115,186 @@ fn setup_asset(assets: &[Asset]) -> Option<SetupAsset> {
 	})
 }
 
-/// Inno Setup leaves its uninstaller next to the exe it installed.
-pub fn installed_by_setup() -> bool {
-	cfg!(windows)
-		&& std::env::current_exe()
-			.ok()
-			.and_then(|exe| Some(exe.parent()?.join("unins000.exe")))
-			.is_some_and(|uninstaller| uninstaller.is_file())
+/// How this copy can update itself, if it can. A copy in a folder the user
+/// can't write to most likely came from a package manager, which updates it instead.
+fn self_update_kind() -> Option<PackageKind> {
+	let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+	if cfg!(windows) {
+		// Inno Setup leaves its uninstaller next to the exe it installed.
+		return exe
+			.parent()?
+			.join("unins000.exe")
+			.is_file()
+			.then_some(PackageKind::Installer);
+	}
+	if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+		return writable(exe.parent()?).then_some(PackageKind::LinuxArchive);
+	}
+	if cfg!(target_os = "macos") {
+		return writable(mac_bundle(&exe)?.parent()?).then_some(PackageKind::MacArchive);
+	}
+	None
 }
 
-/// Downloads the installer into `dir` and checks its size and SHA-256.
-pub async fn download_setup(
-	asset: &SetupAsset,
+/// `.../Quest Sideloader.app` from `.../Quest Sideloader.app/Contents/MacOS/quest-sideloader`.
+fn mac_bundle(exe: &Path) -> Option<&Path> {
+	let bundle = exe.ancestors().nth(3)?;
+	(bundle.extension()? == "app").then_some(bundle)
+}
+
+fn writable(dir: &Path) -> bool {
+	let probe = dir.join(".quest-sideloader-write-test");
+	let ok = std::fs::write(&probe, b"").is_ok();
+	let _ = std::fs::remove_file(&probe);
+	ok
+}
+
+/// Downloads the package into `dir`, checks its size and SHA-256, and for
+/// archives swaps the new version in.
+pub async fn download(
+	package: &UpdatePackage,
 	dir: &Path,
 	progress: &(dyn Fn(u64, Option<u64>) + Send + Sync),
-) -> Result<PathBuf, String> {
-	// Removes installers left by earlier updates.
+) -> Result<ReadyUpdate, String> {
+	// Removes packages left by earlier updates.
 	let _ = tokio::fs::remove_dir_all(dir).await;
 	tokio::fs::create_dir_all(dir)
 		.await
 		.map_err(|e| e.to_string())?;
-	let file = dir.join(&asset.name);
-	crate::platform_tools::download(&asset.url, &file, progress).await?;
+	let file = dir.join(&package.name);
+	crate::platform_tools::download(&package.url, &file, progress).await?;
 	let bytes = tokio::fs::read(&file).await.map_err(|e| e.to_string())?;
 	let actual: String = Sha256::digest(&bytes)
 		.iter()
 		.map(|b| format!("{b:02x}"))
 		.collect();
-	if bytes.len() as u64 != asset.size || actual != asset.sha256 {
+	if bytes.len() as u64 != package.size || actual != package.sha256 {
 		let _ = tokio::fs::remove_file(&file).await;
-		return Err(t!("upd.bad_sum", file = asset.name).into_owned());
+		return Err(t!("upd.bad_sum", file = package.name).into_owned());
 	}
-	Ok(file)
+	match package.kind {
+		PackageKind::Installer => Ok(ReadyUpdate::RunInstaller(file)),
+		PackageKind::LinuxArchive => {
+			let exe = std::env::current_exe()
+				.and_then(|e| e.canonicalize())
+				.map_err(|e| e.to_string())?;
+			tokio::task::spawn_blocking(move || {
+				let result = replace_binary(&bytes, &exe).map(|()| ReadyUpdate::Restart(exe));
+				let _ = std::fs::remove_file(&file);
+				result
+			})
+			.await
+			.map_err(|e| e.to_string())?
+		}
+		PackageKind::MacArchive => {
+			let exe = std::env::current_exe()
+				.and_then(|e| e.canonicalize())
+				.map_err(|e| e.to_string())?;
+			let bundle = mac_bundle(&exe)
+				.ok_or_else(|| t!("upd.no_bundle").into_owned())?
+				.to_path_buf();
+			tokio::task::spawn_blocking(move || {
+				let result = replace_bundle(&file, &bundle).map(|()| ReadyUpdate::Restart(exe));
+				let _ = std::fs::remove_file(&file);
+				result
+			})
+			.await
+			.map_err(|e| e.to_string())?
+		}
+	}
+}
+
+/// The binary from the release `tar.gz`, written next to `exe` and renamed
+/// over it. The running process keeps the old file until it exits.
+fn replace_binary(archive: &[u8], exe: &Path) -> Result<(), String> {
+	let binary = binary_from_tar_gz(archive)?;
+	let dir = exe.parent().ok_or("no folder")?;
+	let staged = dir.join(format!(".{BINARY}.new"));
+	std::fs::write(&staged, binary).map_err(|e| e.to_string())?;
+	#[cfg(unix)]
+	{
+		use std::os::unix::fs::PermissionsExt;
+		std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))
+			.map_err(|e| e.to_string())?;
+	}
+	std::fs::rename(&staged, exe).map_err(|e| {
+		let _ = std::fs::remove_file(&staged);
+		e.to_string()
+	})
+}
+
+fn binary_from_tar_gz(archive: &[u8]) -> Result<Vec<u8>, String> {
+	let unreadable = |e: &dyn std::fmt::Display| t!("err.corrupt", error = e).into_owned();
+	let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(archive));
+	for entry in tar.entries().map_err(|e| unreadable(&e))? {
+		let mut entry = entry.map_err(|e| unreadable(&e))?;
+		let path = entry.path().map_err(|e| unreadable(&e))?;
+		if entry.header().entry_type().is_file() && path.file_name() == Some(BINARY.as_ref()) {
+			let mut binary = Vec::new();
+			entry.read_to_end(&mut binary).map_err(|e| unreadable(&e))?;
+			return Ok(binary);
+		}
+	}
+	Err(t!("upd.no_binary").into_owned())
+}
+
+/// Unpacks the release zip next to `bundle` and swaps the bundles. The whole
+/// bundle goes, since its ad-hoc signature covers every file in it.
+fn replace_bundle(archive: &Path, bundle: &Path) -> Result<(), String> {
+	let parent = bundle.parent().ok_or("no folder")?;
+	let staging = parent.join(".quest-sideloader-update");
+	crate::platform_tools::extract(archive, &staging)?;
+	let result = (|| {
+		let new = find_bundle(&staging).ok_or_else(|| t!("upd.no_bundle").into_owned())?;
+		make_executable(&new.join("Contents").join("MacOS"));
+		let old = parent.join(".quest-sideloader-old.app");
+		let _ = std::fs::remove_dir_all(&old);
+		std::fs::rename(bundle, &old).map_err(|e| e.to_string())?;
+		if let Err(e) = std::fs::rename(&new, bundle) {
+			let _ = std::fs::rename(&old, bundle);
+			return Err(e.to_string());
+		}
+		let _ = std::fs::remove_dir_all(&old);
+		Ok(())
+	})();
+	let _ = std::fs::remove_dir_all(&staging);
+	result
+}
+
+/// In case the zip lost the executable bits.
+fn make_executable(dir: &Path) {
+	#[cfg(unix)]
+	for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+		use std::os::unix::fs::PermissionsExt;
+		let _ = std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(0o755));
+	}
+	#[cfg(not(unix))]
+	let _ = dir;
+}
+
+/// The zip holds `<release folder>/Quest Sideloader.app`.
+fn find_bundle(dir: &Path) -> Option<PathBuf> {
+	let has_app = |p: &Path| p.extension().is_some_and(|e| e == "app") && p.is_dir();
+	for entry in std::fs::read_dir(dir).ok()?.flatten() {
+		let path = entry.path();
+		if has_app(&path) {
+			return Some(path);
+		}
+		let inner = path
+			.is_dir()
+			.then(|| std::fs::read_dir(&path).ok())
+			.flatten();
+		if let Some(found) = inner
+			.into_iter()
+			.flatten()
+			.flatten()
+			.map(|e| e.path())
+			.find(|p| has_app(p))
+		{
+			return Some(found);
+		}
+	}
+	None
 }
 
 /// `v2.1.0`, `2.1` or `2.1.0-beta` as numbers; anything after `-` is ignored.
@@ -179,16 +352,58 @@ mod tests {
 				Some("sha256:BB"),
 			),
 		];
-		let setup = setup_asset(&assets).unwrap();
+		let setup = find_package(&assets, PackageKind::Installer).unwrap();
 		assert_eq!(
 			setup.name,
 			"quest-sideloader-v2.0.0-windows-x86_64-setup.exe"
 		);
 		assert_eq!(setup.sha256, "bb");
+		assert!(find_package(&assets, PackageKind::LinuxArchive).is_none());
 		let unsigned = [asset(
 			"quest-sideloader-v2.0.0-windows-x86_64-setup.exe",
 			None,
 		)];
-		assert!(setup_asset(&unsigned).is_none());
+		assert!(find_package(&unsigned, PackageKind::Installer).is_none());
+	}
+
+	#[test]
+	fn takes_the_binary_out_of_the_linux_archive() {
+		let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(
+			Vec::new(),
+			flate2::Compression::fast(),
+		));
+		for (name, data) in [
+			(
+				"quest-sideloader-v2.0.0-linux-x86_64/README.md",
+				&b"readme"[..],
+			),
+			(
+				"quest-sideloader-v2.0.0-linux-x86_64/quest-sideloader",
+				&b"new binary"[..],
+			),
+		] {
+			let mut header = tar::Header::new_gnu();
+			header.set_size(data.len() as u64);
+			header.set_mode(0o755);
+			header.set_cksum();
+			tar.append_data(&mut header, name, data).unwrap();
+		}
+		let archive = tar.into_inner().unwrap().finish().unwrap();
+		assert_eq!(binary_from_tar_gz(&archive).unwrap(), b"new binary");
+
+		let dir = tempfile::tempdir().unwrap();
+		let exe = dir.path().join("quest-sideloader");
+		std::fs::write(&exe, b"old").unwrap();
+		replace_binary(&archive, &exe).unwrap();
+		assert_eq!(std::fs::read(&exe).unwrap(), b"new binary");
+		assert!(!dir.path().join(".quest-sideloader.new").exists());
+	}
+
+	#[test]
+	fn finds_the_bundle_one_folder_down() {
+		let dir = tempfile::tempdir().unwrap();
+		let app = dir.path().join("release").join("Quest Sideloader.app");
+		std::fs::create_dir_all(app.join("Contents")).unwrap();
+		assert_eq!(find_bundle(dir.path()), Some(app));
 	}
 }
