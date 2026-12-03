@@ -368,6 +368,7 @@ fn task_kind(task: &TaskSnapshot) -> String {
 		(TaskKind::PushFiles, _) => t!("tasks.kind_push_files"),
 		(TaskKind::PasteFiles, _) => t!("tasks.kind_paste_files"),
 		(TaskKind::SaveApp, _) => t!("tasks.kind_save_app"),
+		(TaskKind::AppUpdate, _) => t!("tasks.kind_app_update"),
 	}
 	.into_owned()
 }

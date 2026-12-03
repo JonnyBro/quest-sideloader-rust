@@ -164,6 +164,7 @@ impl Shell {
 				self.app_update = Some(release);
 				cx.notify();
 			}
+			Event::AppUpdateReady(file) => self.run_update(file, window, cx),
 			Event::RenameAnalysis { id, result } => {
 				self.rename
 					.update(cx, |r, cx| r.on_analysis(id, result, window, cx));
@@ -231,6 +232,10 @@ impl Shell {
 				self.reload_copies(cx);
 				self.settings_view.update(cx, |s, cx| s.keys_changed(cx));
 			}
+		}
+		if finished && task.kind == TaskKind::AppUpdate {
+			self.update_downloading = false;
+			cx.notify();
 		}
 		match self.tasks.iter_mut().find(|t| t.id == task.id) {
 			Some(slot) => *slot = task,
@@ -317,6 +322,54 @@ impl Shell {
 			self.review_open = None;
 			window.close_dialog(cx);
 			self.show_next_review(window, cx);
+		}
+	}
+
+	/// Closing the app stops running tasks, so the user confirms first.
+	pub(super) fn run_update(
+		&mut self,
+		file: PathBuf,
+		window: &mut Window,
+		cx: &mut Context<Self>,
+	) {
+		let running = self.active_tasks().count();
+		if running == 0 {
+			self.start_setup(&file, window, cx);
+			return;
+		}
+		let shell = cx.entity().downgrade();
+		window.open_alert_dialog(cx, move |alert, _, _| {
+			let (shell, file) = (shell.clone(), file.clone());
+			alert
+				.title(t!("upd.busy_title").into_owned())
+				.description(t!("upd.busy_text", n = running).into_owned())
+				.confirm()
+				.ok_text(t!("upd.busy_ok").into_owned())
+				.cancel_text(t!("common.cancel").into_owned())
+				.on_ok(move |_, window, cx| {
+					let _ = shell.update(cx, |this, cx| this.start_setup(&file, window, cx));
+					true
+				})
+		});
+	}
+
+	fn start_setup(&mut self, file: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) {
+		let started = std::process::Command::new(file)
+			.args([
+				"/SILENT",
+				"/SUPPRESSMSGBOXES",
+				"/NORESTART",
+				"/CLOSEAPPLICATIONS",
+				"/relaunch=1",
+			])
+			.spawn();
+		match started {
+			Ok(_) => cx.quit(),
+			Err(e) => {
+				tracing::error!("couldn't start {}: {e}", file.display());
+				let text = t!("upd.run_failed", error = e).into_owned();
+				self.notify(Notification::error(text), window, cx);
+			}
 		}
 	}
 }

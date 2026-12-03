@@ -156,6 +156,57 @@ impl State {
 		}
 	}
 
+	pub(super) fn download_app_update(&mut self, release: crate::app_update::AppRelease) {
+		let Some(asset) = release.setup else {
+			return;
+		};
+		let id = self.new_task_id();
+		let tracker = task::Tracker::new(
+			TaskSnapshot {
+				id,
+				kind: TaskKind::AppUpdate,
+				serial: None,
+				title: t!("upd.title", version = release.version).into_owned(),
+				stage: t!("upd.downloading").into_owned(),
+				progress: None,
+				detail: None,
+				state: TaskState::Running,
+				warnings: Vec::new(),
+				output: None,
+				conflict: None,
+				broken_stream: None,
+			},
+			self.sink.clone(),
+		);
+		let (dir, sink, t) = (
+			self.paths.cache_dir().join("update"),
+			self.sink.clone(),
+			tracker.clone(),
+		);
+		let handle = tokio::spawn(async move {
+			let progress = |n, total| t.bytes(n, total);
+			match crate::app_update::download_setup(&asset, &dir, &progress).await {
+				Ok(file) => {
+					t.finish(TaskState::Done, Some(t!("upd.ready").into_owned()), None);
+					sink.emit(Event::AppUpdateReady(file));
+				}
+				Err(e) => {
+					tracing::error!("couldn't download {}: {e}", asset.name);
+					t.finish(TaskState::Failed(e), None, None);
+				}
+			}
+		});
+		self.tasks.insert(
+			id,
+			task::TaskEntry {
+				abort: Some(handle.abort_handle()),
+				review: None,
+				tracker,
+				release: None,
+			},
+		);
+	}
+
 	/// Only the kind of `tool` matters here; its path is filled in once the
 	/// download finishes.
 	pub(super) fn install_tool(&mut self, tool: Tool) {

@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::Disableable;
 
 impl Shell {
 	pub(super) fn open_logs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -200,14 +201,30 @@ impl Shell {
 			.child(left.flex_1())
 			.children(task)
 			.children(self.app_update.as_ref().map(|release| {
-				let url = release.url.clone();
-				Button::new("app-update")
-					.label(t!("upd.available", version = release.version))
+				let button = Button::new("app-update")
 					.ghost()
 					.xsmall()
-					.text_color(theme.success)
-					.tooltip(t!("upd.hint"))
-					.on_click(move |_, _, cx| cx.open_url(&url))
+					.text_color(theme.success);
+				if release.setup.is_some() {
+					let release = release.clone();
+					button
+						.label(t!("upd.install", version = release.version))
+						.tooltip(t!("upd.install_hint"))
+						.loading(self.update_downloading)
+						.disabled(self.update_downloading)
+						.on_click(cx.listener(move |this, _, _, cx| {
+							this.update_downloading = true;
+							this.engine
+								.send(Command::DownloadAppUpdate(release.clone()));
+							cx.notify();
+						}))
+				} else {
+					let url = release.url.clone();
+					button
+						.label(t!("upd.available", version = release.version))
+						.tooltip(t!("upd.hint"))
+						.on_click(move |_, _, cx| cx.open_url(&url))
+				}
 			}))
 			.child(
 				Button::new("toggle-logs")

@@ -827,6 +827,22 @@ rc.no_sum:
   en: "rclone.org lists no checksum for %{file}"
   ru: "на rclone.org нет контрольной суммы для %{file}"
   uk: "на rclone.org немає контрольної суми для %{file}"
+upd.bad_sum:
+  en: "%{file} doesn't match its checksum on GitHub, so the app deleted it"
+  ru: "%{file} не совпадает с контрольной суммой на GitHub, поэтому приложение его удалило"
+  uk: "%{file} не збігається з контрольною сумою на GitHub, тому застосунок його видалив"
+upd.title:
+  en: "Quest Sideloader %{version}"
+  ru: "Quest Sideloader %{version}"
+  uk: "Quest Sideloader %{version}"
+upd.downloading:
+  en: "Downloading the installer"
+  ru: "Скачивается установщик"
+  uk: "Завантажується інсталятор"
+upd.ready:
+  en: "Installer downloaded"
+  ru: "Установщик скачан"
+  uk: "Інсталятор завантажено"
 rc.bad_sum:
   en: "%{file} doesn't match its checksum on rclone.org, so the app deleted it"
   ru: "%{file} не совпадает с контрольной суммой на rclone.org, поэтому приложение его удалило"

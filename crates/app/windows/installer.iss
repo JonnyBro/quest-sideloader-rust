@@ -51,6 +51,8 @@ Name: "{autodesktop}\Quest Sideloader"; Filename: "{app}\quest-sideloader.exe"; 
 
 [Run]
 Filename: "{app}\quest-sideloader.exe"; Description: "{cm:LaunchProgram,Quest Sideloader}"; Flags: nowait postinstall skipifsilent
+; The app runs a silent update with /relaunch=1 and has closed by then
+Filename: "{app}\quest-sideloader.exe"; Flags: nowait runasoriginaluser; Check: Relaunch
 
 [CustomMessages]
 en.DeleteData=Also delete the settings and data of Quest Sideloader?%n%nThis removes the save backups, the logs and the signing keys of renamed copies; without its key a copy can't be updated. Games downloaded to the default folder are deleted too.
@@ -58,6 +60,11 @@ ru.DeleteData=Удалить также настройки и данные Quest
 uk.DeleteData=Видалити також налаштування й дані Quest Sideloader?%n%nБуде видалено резервні копії збережень, журнали та ключі підпису копій; без свого ключа копію не можна оновити. Ігри, завантажені в теку за замовчуванням, теж видаляться.
 
 [Code]
+function Relaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
+
 // The data is kept unless the user says otherwise
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin

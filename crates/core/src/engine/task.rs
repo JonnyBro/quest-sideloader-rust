@@ -28,6 +28,8 @@ pub enum TaskKind {
 	/// Copying an installed app from the headset to the computer.
 	SaveApp,
 	RcloneSetup,
+	/// Downloading the installer of a new version of the app.
+	AppUpdate,
 	/// Building a copy of a release under another package name.
 	Rename,
 	PullFiles,
