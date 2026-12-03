@@ -7,3 +7,4 @@ pub mod headset;
 pub mod inspector;
 pub mod rename;
 pub mod settings;
+pub mod tasks;

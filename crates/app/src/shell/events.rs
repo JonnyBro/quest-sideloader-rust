@@ -95,6 +95,7 @@ impl Shell {
 			}
 			Event::DeviceInfo { serial, info } => match info {
 				Ok(info) => {
+					self.engine.send(Command::ReadAppLabels(serial.clone()));
 					if self.selected.as_deref() == Some(serial.as_str()) {
 						let info = info.clone();
 						self.headset
@@ -126,6 +127,9 @@ impl Shell {
 				self.engine.send(Command::RefreshDevice(serial.clone()));
 				self.headset
 					.update(cx, |h, cx| h.set_leftovers(&serial, result, cx));
+			}
+			Event::AppLabels { labels, .. } => {
+				self.headset.update(cx, |h, cx| h.add_labels(labels, cx));
 			}
 			Event::HeadsetDetails { serial, details } => {
 				if let Ok((d, _)) = &details {
@@ -212,6 +216,8 @@ impl Shell {
 		let for_downloads = task.clone();
 		self.downloads
 			.update(cx, |d, cx| d.on_task(for_downloads, cx));
+		let for_panel = task.clone();
+		self.tasks_view.update(cx, |t, cx| t.on_task(for_panel, cx));
 		if finished && (task.state == TaskState::Done || task.kind == TaskKind::Download) {
 			// Downloads add release folders, or leave a part behind when they
 			// stop; installs may remove folders.

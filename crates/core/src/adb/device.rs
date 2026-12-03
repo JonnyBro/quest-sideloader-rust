@@ -406,6 +406,21 @@ impl Device {
 		result
 	}
 
+	/// `len` bytes of `path` from `offset`, as raw bytes: `exec` has no shell
+	/// protocol framing, which would mangle binary output. `dd` seeks there.
+	pub async fn read_range(&self, path: &str, offset: u64, len: u64) -> Result<Vec<u8>, AdbError> {
+		let command = format!(
+			"exec:dd if={} iflag=skip_bytes,count_bytes skip={offset} count={len} 2>/dev/null",
+			shell_words::quote(path)
+		);
+		let mut stream = timed(self.open(&command)).await?;
+		let mut bytes = Vec::new();
+		tokio::time::timeout(IO_TIMEOUT, stream.read_to_end(&mut bytes))
+			.await
+			.map_err(|_| AdbError::Timeout)??;
+		Ok(bytes)
+	}
+
 	/// Replaces an existing install and grants runtime permissions.
 	/// Without streaming the APK is copied to the headset first.
 	pub async fn install_apk(

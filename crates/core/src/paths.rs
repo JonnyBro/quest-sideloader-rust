@@ -92,6 +92,11 @@ impl AppPaths {
 		self.config_dir.join("settings.toml")
 	}
 
+	/// App names read from APKs on headsets, by package and version.
+	pub fn app_labels_file(&self) -> PathBuf {
+		self.data_dir.join("app-labels.json")
+	}
+
 	/// The settings before the last save.
 	pub fn settings_backup_file(&self) -> PathBuf {
 		self.config_dir.join("settings.toml.bak")

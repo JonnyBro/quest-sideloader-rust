@@ -127,6 +127,8 @@ pub enum Command {
 		value: String,
 	},
 	RefreshDevice(String),
+	/// Answered with [`Event::AppLabels`]; only new app versions are read.
+	ReadAppLabels(String),
 	/// `host` or `host:port`.
 	ConnectWireless(String),
 	/// Answered with [`Event::MdnsServices`].
@@ -252,6 +254,11 @@ pub enum Event {
 	DeviceInfo {
 		serial: String,
 		info: std::result::Result<DeviceInfo, String>,
+	},
+	/// Names read from the APKs of installed apps, by package.
+	AppLabels {
+		serial: String,
+		labels: std::collections::HashMap<String, String>,
 	},
 	TaskUpdated(TaskSnapshot),
 	/// `None` when there is no mirror or it was never synced.

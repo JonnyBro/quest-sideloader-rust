@@ -138,6 +138,8 @@ struct State {
 	library: library::Library,
 	queue: downloads::Queue,
 	upload_lock: Arc<tokio::sync::Mutex<()>>,
+	/// One reading at a time, so a second request finds the names cached.
+	labels: Arc<tokio::sync::Mutex<crate::app_label::LabelCache>>,
 	tool_installed: mpsc::UnboundedSender<Tool>,
 	shells: HashMap<u64, tokio::task::AbortHandle>,
 }

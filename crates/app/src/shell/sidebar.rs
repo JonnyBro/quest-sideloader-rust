@@ -105,7 +105,10 @@ impl Shell {
 			.icon(Icon::from(tab.icon()))
 			.active(self.tab == tab)
 			.on_click(cx.listener(move |this, _, window, cx| this.set_tab(tab, window, cx)));
-		let active = self.active_tasks().count();
+		let active = self
+			.active_tasks()
+			.filter(|t| t.kind == TaskKind::Download)
+			.count();
 		if tab == Tab::Downloads && active > 0 {
 			item = item.suffix(move |_, _| Tag::primary().small().child(active.to_string()));
 		}
