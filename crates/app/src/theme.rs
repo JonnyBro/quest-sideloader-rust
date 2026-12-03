@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use gpui_kit::component::scroll::ScrollbarMode;
 use gpui_kit::component::{ActiveTheme, Theme, ThemeMode, ThemeRegistry};
 use gpui_kit::*;
 use quest_sideloader_core::Settings;
@@ -82,6 +83,8 @@ pub fn install(cx: &mut App) {
 	if let Err(e) = ThemeRegistry::global_mut(cx).load_themes_from_str(THEMES) {
 		tracing::error!("bundled themes: {e}");
 	}
+	// Linux and macOS hide the bar until hover or scroll by default.
+	Theme::set_scrollbar_mode(ScrollbarMode::Always, cx);
 }
 
 pub fn apply(settings: &Settings, window: &mut Window, cx: &mut App) {

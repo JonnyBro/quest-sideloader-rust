@@ -9,6 +9,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 #[cfg(target_os = "linux")]
 use gpui_kit::component::notification::Notification;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{
 	ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable, WindowExt, h_flex, v_flex,
 };
@@ -1188,19 +1189,15 @@ impl Render for SettingsView {
 				.min_w_0()
 				.h_full()
 				.child(
-					div()
-						.id("settings-body")
-						.flex_1()
-						.overflow_y_scroll()
-						.child(
-							v_flex()
-								.max_w(px(820.))
-								.px_6()
-								.py_5()
-								.gap_5()
-								.child(div().text_xl().child(self.category.label()))
-								.child(body),
-						),
+					div().flex_1().overflow_y_scrollbar().child(
+						v_flex()
+							.max_w(px(820.))
+							.px_6()
+							.py_5()
+							.gap_5()
+							.child(div().text_xl().child(self.category.label()))
+							.child(body),
+					),
 				)
 				.when(self.is_dirty() || self.saving, |d| {
 					d.child(self.save_bar(cx))

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, IconName, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -500,7 +501,7 @@ impl Render for DownloadsView {
 		let releases = self.releases(cx);
 		let theme = cx.theme().clone();
 		v_flex().size_full().child(self.header(cx)).child(
-			div().id("downloads").flex_1().overflow_y_scroll().child(
+			div().flex_1().overflow_y_scrollbar().child(
 				v_flex()
 					.child(self.queue.clone())
 					.child(

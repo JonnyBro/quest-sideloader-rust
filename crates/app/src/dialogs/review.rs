@@ -2,6 +2,7 @@ use rust_i18n::t;
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -86,16 +87,18 @@ pub fn open(
 					)
 					.child(
 						div()
-							.id("script")
-							.max_h(px(height))
-							.overflow_y_scroll()
 							.border_1()
 							.border_color(theme.border)
 							.rounded(theme.radius)
-							.py_1()
-							.text_sm()
-							.mono(cx)
-							.children(lines),
+							.child(
+								div()
+									.max_h(px(height))
+									.overflow_y_scrollbar()
+									.py_1()
+									.text_sm()
+									.mono(cx)
+									.children(lines),
+							),
 					)
 					.child(div().child(
 						t!("rev.counts", suspicious = suspicious, blocked = blocked).into_owned(),

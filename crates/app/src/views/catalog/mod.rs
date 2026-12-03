@@ -17,6 +17,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::progress::Progress;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{
 	ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable, Theme, WindowExt, h_flex, v_flex,
 };
@@ -31,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use crate::theme::Mono;
 use crate::widgets::{
 	centered, column_header, content_width, fit_columns, format_date, soft_tag, table_row,
-	update_tip, with_tip,
+	update_tip, with_scrollbar, with_tip,
 };
 
 const ROW_HEIGHT: f32 = 52.;

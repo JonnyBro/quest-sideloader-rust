@@ -506,19 +506,14 @@ impl HeadsetView {
 				),
 			)
 			.child(
-				div()
-					.id("device-section")
-					.flex_1()
-					.min_h_0()
-					.overflow_y_scroll()
-					.child(
-						v_flex()
-							.gap_4()
-							.px_5()
-							.pb_5()
-							.child(info_cards)
-							.child(self.leftovers_card(cx)),
-					),
+				div().flex_1().min_h_0().overflow_y_scrollbar().child(
+					v_flex()
+						.gap_4()
+						.px_5()
+						.pb_5()
+						.child(info_cards)
+						.child(self.leftovers_card(cx)),
+				),
 			)
 			.into_any_element()
 	}
