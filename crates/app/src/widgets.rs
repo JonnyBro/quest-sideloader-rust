@@ -8,6 +8,7 @@ use std::rc::Rc;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Sizable, Theme, WindowExt, h_flex, v_flex};
@@ -168,6 +169,40 @@ pub fn table_row(id: impl Into<ElementId>, height: f32, theme: &Theme) -> Statef
 		.border_b_1()
 		.border_color(theme.border.opacity(0.6))
 		.hover(|s| s.bg(theme.list_hover))
+}
+
+pub fn with_scrollbar(list: UniformList, handle: &UniformListScrollHandle) -> Div {
+	div()
+		.relative()
+		.child(list.track_scroll(handle).size_full())
+		.vertical_scrollbar(handle)
+}
+
+/// Fills a column. The position is kept only while the list is on screen, so a
+/// newly opened folder starts at the top.
+#[derive(IntoElement)]
+pub struct ScrollList {
+	id: ElementId,
+	list: UniformList,
+}
+
+impl ScrollList {
+	pub fn new(id: impl Into<ElementId>, list: UniformList) -> Self {
+		Self {
+			id: id.into(),
+			list,
+		}
+	}
+}
+
+impl RenderOnce for ScrollList {
+	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+		let handle = window
+			.use_keyed_state(self.id, cx, |_, _| UniformListScrollHandle::new())
+			.read(cx)
+			.clone();
+		with_scrollbar(self.list, &handle).flex_1().min_h_0()
+	}
 }
 
 pub fn centered(text: String, cx: &App) -> AnyElement {

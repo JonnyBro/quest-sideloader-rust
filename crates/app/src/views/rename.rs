@@ -5,6 +5,7 @@ use std::rc::Rc;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
@@ -257,13 +258,12 @@ impl RenameView {
 				)
 		});
 		v_flex()
-			.id("rename-list")
 			.w(px(LIST_WIDTH))
 			.flex_shrink_0()
 			.h_full()
 			.p_2()
 			.gap_1()
-			.overflow_y_scroll()
+			.overflow_y_scrollbar()
 			.border_r_1()
 			.border_color(theme.border)
 			.children(rows)
@@ -853,11 +853,10 @@ impl Render for RenameView {
 				.and_then(|id| self.items.iter().find(|i| i.id == id))
 			{
 				Some(item) => div()
-					.id("rename-details")
 					.flex_1()
 					.min_w_0()
 					.h_full()
-					.overflow_y_scroll()
+					.overflow_y_scrollbar()
 					.child(div().max_w(px(1000.)).p_5().child(self.details(item, cx)))
 					.into_any_element(),
 				None => centered(t!("rn.select").into_owned(), cx),

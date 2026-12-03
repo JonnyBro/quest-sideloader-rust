@@ -17,7 +17,7 @@ use quest_sideloader_core::{Command, Engine, format_bytes};
 use crate::icons::AppIcon;
 use crate::theme::Mono;
 use crate::widgets::{
-	Confirm, centered, column_header, confirm, format_date, prompt_name, table_row,
+	Confirm, ScrollList, centered, column_header, confirm, format_date, prompt_name, table_row,
 };
 
 const ROW_HEIGHT: f32 = 36.;
@@ -671,12 +671,14 @@ impl Render for FilesView {
 			None => centered(t!("files.loading").into_owned(), cx),
 			Some(Err(e)) => centered(e.clone(), cx),
 			Some(Ok(entries)) if entries.is_empty() => centered(t!("files.empty").into_owned(), cx),
-			Some(Ok(entries)) => uniform_list(
-				"headset-files",
-				entries.len(),
-				cx.processor(Self::render_rows),
+			Some(Ok(entries)) => ScrollList::new(
+				"headset-files-scroll",
+				uniform_list(
+					"headset-files",
+					entries.len(),
+					cx.processor(Self::render_rows),
+				),
 			)
-			.flex_1()
 			.into_any_element(),
 		};
 		let drop_tint = cx.theme().primary.opacity(0.08);

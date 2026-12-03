@@ -5,6 +5,7 @@ use std::rc::Rc;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::progress::Progress;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, Theme, h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -557,9 +558,8 @@ impl Render for DevicesView {
 				.map(|(ix, group)| self.device_card(ix, group, cx))
 				.collect();
 			div()
-				.id("devices")
 				.size_full()
-				.overflow_y_scroll()
+				.overflow_y_scrollbar()
 				.child(v_flex().p_5().gap_3().max_w(px(900.)).children(cards))
 				.into_any_element()
 		};

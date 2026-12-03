@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
 	ActiveTheme, Disableable, Icon, IconName, Sizable, Theme, h_flex, v_flex,
@@ -364,9 +365,8 @@ impl Render for InspectorView {
 				.child(e.clone())
 				.into_any_element(),
 			State::Ready(info) => div()
-				.id("inspection")
 				.size_full()
-				.overflow_y_scroll()
+				.overflow_y_scrollbar()
 				.child(
 					div()
 						.p_5()

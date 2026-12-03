@@ -278,12 +278,14 @@ impl HeadsetView {
 		let body = if self.rows.is_empty() {
 			centered(t!("hs.nothing").into_owned(), cx)
 		} else {
-			uniform_list(
-				"headset-apps",
-				self.rows.len(),
-				cx.processor(Self::render_app_rows),
+			ScrollList::new(
+				"headset-apps-scroll",
+				uniform_list(
+					"headset-apps",
+					self.rows.len(),
+					cx.processor(Self::render_app_rows),
+				),
 			)
-			.flex_1()
 			.into_any_element()
 		};
 		v_flex()

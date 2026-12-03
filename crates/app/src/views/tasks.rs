@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::progress::Progress;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
 	ActiveTheme, Disableable, Icon, IconName, Sizable, Theme, h_flex, v_flex,
@@ -424,26 +425,22 @@ impl Render for TasksView {
 						.child(self.header(any_finished, cx)),
 				)
 				.child(
-					div()
-						.id("all-tasks")
-						.flex_1()
-						.min_h_0()
-						.overflow_y_scroll()
-						.child(
-							v_flex()
-								.p_2()
-								.gap_2()
-								.when(rows.is_empty(), |list| {
-									list.child(
-										div()
-											.p_2()
-											.text_sm()
-											.text_color(theme.muted_foreground)
-											.child(t!("tasks.none").into_owned()),
-									)
-								})
-								.children(rows),
-						),
+					div().flex_1().min_h_0().overflow_y_scrollbar().child(
+						v_flex()
+							.p_2()
+							.pr_4()
+							.gap_2()
+							.when(rows.is_empty(), |list| {
+								list.child(
+									div()
+										.p_2()
+										.text_sm()
+										.text_color(theme.muted_foreground)
+										.child(t!("tasks.none").into_owned()),
+								)
+							})
+							.children(rows),
+					),
 				)
 				.into_any_element(),
 		}

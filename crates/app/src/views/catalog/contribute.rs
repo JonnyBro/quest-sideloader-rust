@@ -128,9 +128,9 @@ impl CatalogView {
 					.into_any_element()
 			} else {
 				div()
-					.id("candidates")
 					.max_h(px(380.))
-					.overflow_y_scroll()
+					.overflow_y_scrollbar()
+					.pr_4()
 					.children(rows)
 					.into_any_element()
 			};

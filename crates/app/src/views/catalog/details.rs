@@ -124,7 +124,7 @@ impl CatalogView {
 						),
 				)
 				.child(
-					div().id("details").flex_1().overflow_y_scroll().child(
+					div().flex_1().overflow_y_scrollbar().child(
 						v_flex()
 							.p_4()
 							.gap_3()

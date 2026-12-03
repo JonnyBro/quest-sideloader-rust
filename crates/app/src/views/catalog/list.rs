@@ -88,13 +88,16 @@ impl CatalogView {
 			.size_full()
 			.child(header)
 			.child(
-				uniform_list(
-					"catalog-rows",
-					self.rows.len(),
-					cx.processor(Self::list_rows),
+				with_scrollbar(
+					uniform_list(
+						"catalog-rows",
+						self.rows.len(),
+						cx.processor(Self::list_rows),
+					),
+					&self.list_scroll,
 				)
-				.track_scroll(&self.list_scroll)
-				.flex_1(),
+				.flex_1()
+				.min_h_0(),
 			)
 			.into_any_element()
 	}
@@ -202,8 +205,8 @@ impl CatalogView {
 		let available = content_width(window, details) - 40.;
 		self.grid_columns = ((available + CARD_GAP) / (CARD_WIDTH + CARD_GAP)).max(1.) as usize;
 		let lines = self.rows.len().div_ceil(self.grid_columns);
-		uniform_list("catalog-grid", lines, cx.processor(Self::grid_lines))
-			.track_scroll(&self.list_scroll)
+		let grid = uniform_list("catalog-grid", lines, cx.processor(Self::grid_lines));
+		with_scrollbar(grid, &self.list_scroll)
 			.size_full()
 			.into_any_element()
 	}

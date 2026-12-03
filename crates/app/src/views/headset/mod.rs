@@ -15,6 +15,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tooltip::Tooltip;
@@ -39,8 +40,8 @@ use crate::icons::AppIcon;
 use crate::theme::Mono;
 use crate::ui_state::HeadsetPrefs;
 use crate::widgets::{
-	Confirm, card, centered, column_header, confirm, content_width, fit_columns, format_date,
-	open_folder, send_item, soft_tag, table_row, update_tip, with_tip,
+	Confirm, ScrollList, card, centered, column_header, confirm, content_width, fit_columns,
+	format_date, open_folder, send_item, soft_tag, table_row, update_tip, with_tip,
 };
 
 type Details = Result<(DeviceDetails, HashMap<String, AppUsage>), String>;

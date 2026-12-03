@@ -192,13 +192,7 @@ impl HeadsetView {
 			.size_full()
 			.pt_2()
 			.child(header)
-			.child(
-				div()
-					.id("backups")
-					.flex_1()
-					.overflow_y_scroll()
-					.children(rows),
-			)
+			.child(div().flex_1().overflow_y_scrollbar().children(rows))
 			.into_any_element()
 	}
 }
