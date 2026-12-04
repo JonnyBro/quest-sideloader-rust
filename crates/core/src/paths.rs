@@ -24,6 +24,7 @@ pub fn default_tool(name: &str) -> PathBuf {
 }
 
 /// A file with this name next to the executable turns on portable mode.
+/// Debug builds are always portable, to stay away from the installed app's data.
 pub const PORTABLE_MARKER: &str = "portable.txt";
 pub const PORTABLE_DIR: &str = "userdata";
 
@@ -41,7 +42,7 @@ impl AppPaths {
 			.ok()
 			.and_then(|exe| exe.parent().map(Path::to_path_buf));
 		match exe_dir {
-			Some(dir) if dir.join(PORTABLE_MARKER).is_file() => {
+			Some(dir) if cfg!(debug_assertions) || dir.join(PORTABLE_MARKER).is_file() => {
 				Ok(Self::portable(dir.join(PORTABLE_DIR)))
 			}
 			_ => Self::from_platform(),
