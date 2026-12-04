@@ -1,3 +1,4 @@
+pub mod app_update;
 pub mod checkup;
 pub mod mirror;
 pub mod review;

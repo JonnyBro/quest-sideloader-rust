@@ -329,6 +329,27 @@ impl Shell {
 		}
 	}
 
+	pub(super) fn show_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+		let Some(release) = self.app_update.clone() else {
+			return;
+		};
+		let shell = cx.entity().downgrade();
+		let to_download = release.clone();
+		crate::dialogs::app_update::open(
+			release,
+			move |_, cx| {
+				let _ = shell.update(cx, |this, cx| {
+					this.update_downloading = true;
+					this.engine
+						.send(Command::DownloadAppUpdate(to_download.clone()));
+					cx.notify();
+				});
+			},
+			window,
+			cx,
+		);
+	}
+
 	/// Closing the app stops running tasks, so the user confirms first.
 	pub(super) fn run_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		let Some(ready) = self.update_ready.clone() else {
