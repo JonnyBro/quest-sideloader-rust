@@ -255,6 +255,11 @@ impl Shell {
 				cx,
 			);
 			view.set_no_upload(no_upload(&settings, &copies), cx);
+			view.set_marks(
+				settings.favorite_games.iter().cloned().collect(),
+				settings.hidden_games.iter().cloned().collect(),
+				cx,
+			);
 			view
 		});
 		let downloads = cx.new(|cx| {

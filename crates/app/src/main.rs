@@ -38,7 +38,9 @@ fn main() {
 	}
 	apply_language(settings.language);
 	#[cfg(target_os = "linux")]
-	desktop::refresh_if_installed();
+	if !cfg!(debug_assertions) {
+		desktop::refresh_if_installed();
+	}
 
 	gpui_kit::application()
 		.with_assets(icons::AppAssets)
