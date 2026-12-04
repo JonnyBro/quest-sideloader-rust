@@ -210,25 +210,17 @@ impl Shell {
 						.label(t!("upd.restart_ok"))
 						.tooltip(t!("upd.install_hint"))
 						.on_click(cx.listener(|this, _, window, cx| this.run_update(window, cx)))
-				} else if release.package.is_some() {
-					let release = release.clone();
+				} else {
 					button
-						.label(t!("upd.install", version = release.version))
-						.tooltip(t!("upd.install_hint"))
+						.label(if release.package.is_some() {
+							t!("upd.install", version = release.version)
+						} else {
+							t!("upd.available", version = release.version)
+						})
+						.tooltip(t!("upd.notes_hint"))
 						.loading(self.update_downloading)
 						.disabled(self.update_downloading)
-						.on_click(cx.listener(move |this, _, _, cx| {
-							this.update_downloading = true;
-							this.engine
-								.send(Command::DownloadAppUpdate(release.clone()));
-							cx.notify();
-						}))
-				} else {
-					let url = release.url.clone();
-					button
-						.label(t!("upd.available", version = release.version))
-						.tooltip(t!("upd.hint"))
-						.on_click(move |_, _, cx| cx.open_url(&url))
+						.on_click(cx.listener(|this, _, window, cx| this.show_update(window, cx)))
 				}
 			}))
 			.child(

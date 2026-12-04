@@ -7,8 +7,8 @@ use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-const LATEST_RELEASE_API: &str =
-	"https://api.github.com/repos/JonnyBro/quest-sideloader-rust/releases/latest";
+const RELEASES_API: &str =
+	"https://api.github.com/repos/JonnyBro/quest-sideloader-rust/releases?per_page=30";
 const BINARY: &str = "quest-sideloader";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +16,9 @@ pub struct AppRelease {
 	/// Without the leading `v`, like `2.1.0`.
 	pub version: String,
 	pub url: String,
+	/// Markdown with the changes of every release newer than this copy, newest
+	/// first. Empty when none of them describes any.
+	pub notes: String,
 	/// Only when this copy can update itself and the release has a package for it.
 	pub package: Option<UpdatePackage>,
 }
@@ -49,9 +52,12 @@ pub enum ReadyUpdate {
 }
 
 #[derive(Deserialize)]
-struct LatestRelease {
+struct Release {
 	tag_name: String,
 	html_url: String,
+	body: Option<String>,
+	#[serde(default)]
+	prerelease: bool,
 	#[serde(default)]
 	assets: Vec<Asset>,
 }
@@ -69,7 +75,7 @@ struct Asset {
 pub async fn check() -> Result<Option<AppRelease>, String> {
 	let client = crate::platform_tools::http_client()?;
 	let response = client
-		.get(LATEST_RELEASE_API)
+		.get(RELEASES_API)
 		.header("Accept", "application/vnd.github+json")
 		.send()
 		.await
@@ -83,16 +89,65 @@ pub async fn check() -> Result<Option<AppRelease>, String> {
 		.text()
 		.await
 		.map_err(|e| e.to_string())?;
-	let latest: LatestRelease = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-	if !is_newer(&latest.tag_name, env!("CARGO_PKG_VERSION")) {
+	let releases: Vec<Release> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+	let releases = newer_releases(releases, env!("CARGO_PKG_VERSION"));
+	let Some(latest) = releases.first() else {
 		return Ok(None);
-	}
+	};
 	let package = self_update_kind().and_then(|kind| find_package(&latest.assets, kind));
 	Ok(Some(AppRelease {
 		version: latest.tag_name.trim_start_matches('v').to_owned(),
-		url: latest.html_url,
+		url: latest.html_url.clone(),
+		notes: releases
+			.iter()
+			.filter_map(release_notes)
+			.collect::<Vec<_>>()
+			.join("\n\n"),
 		package,
 	}))
+}
+
+/// Newest first, without prereleases.
+fn newer_releases(mut releases: Vec<Release>, current: &str) -> Vec<Release> {
+	releases.retain(|r| !r.prerelease && is_newer(&r.tag_name, current));
+	releases.sort_by_key(|r| std::cmp::Reverse(parse_version(&r.tag_name)));
+	releases
+}
+
+/// The release description without its download table and commit links, see
+/// `cliff.toml`. `None` when only headings are left.
+fn release_notes(release: &Release) -> Option<String> {
+	let mut lines = Vec::new();
+	let mut in_downloads = false;
+	for line in release.body.as_deref()?.trim().lines() {
+		if line.starts_with('#') {
+			in_downloads = line.trim_start_matches('#').trim() == "Download";
+		}
+		if !in_downloads {
+			lines.push(without_commit_link(line));
+		}
+	}
+	if lines
+		.iter()
+		.all(|l| l.trim().is_empty() || l.starts_with('#'))
+	{
+		return None;
+	}
+	if !lines[0].starts_with("## ") {
+		let version = release.tag_name.trim_start_matches('v');
+		return Some(format!("## {version}\n\n{}", lines.join("\n")));
+	}
+	Some(lines.join("\n"))
+}
+
+/// `- Text ([1a2b3c4](https://github.com/.../commit/...))` as `- Text`.
+fn without_commit_link(line: &str) -> &str {
+	match line.rfind(" ([") {
+		Some(at) if line[at..].contains("/commit/") && line.trim_end().ends_with("))") => {
+			&line[..at]
+		}
+		_ => line,
+	}
 }
 
 /// Without a checksum nothing is installed; the user gets the page instead.
@@ -332,6 +387,52 @@ mod tests {
 		assert!(!is_newer("v2.0.0-beta", "2.0.0"));
 		assert!(!is_newer("nightly", "2.0.0"));
 		assert_eq!(parse_version("v2.1"), Some([2, 1, 0]));
+	}
+
+	fn release(tag: &str, body: &str) -> Release {
+		Release {
+			tag_name: tag.to_owned(),
+			html_url: String::new(),
+			body: Some(body.to_owned()),
+			prerelease: false,
+			assets: Vec::new(),
+		}
+	}
+
+	#[test]
+	fn keeps_newer_releases_newest_first() {
+		let mut beta = release("v3.0.0", "");
+		beta.prerelease = true;
+		let releases = vec![
+			release("v2.0.9", ""),
+			beta,
+			release("v2.0.10", ""),
+			release("v2.0.0", ""),
+			release("nightly", ""),
+		];
+		let tags: Vec<String> = newer_releases(releases, "2.0.0")
+			.into_iter()
+			.map(|r| r.tag_name)
+			.collect();
+		assert_eq!(tags, ["v2.0.10", "v2.0.9"]);
+	}
+
+	#[test]
+	fn notes_drop_downloads_and_commit_links() {
+		let body = "## 2.1.0 (2026-12-03)\r\n\r\n### Download\r\n\r\n| OS | Download |\r\n\r\n\
+			### Features\r\n\r\n- **ui:** New list (grid too) \
+			([965722b](https://github.com/a/b/commit/965722b))\r\n- See ([docs](https://a.b))\r\n";
+		assert_eq!(
+			release_notes(&release("v2.1.0", body)).unwrap(),
+			"## 2.1.0 (2026-12-03)\n\n### Features\n\n- **ui:** New list (grid too)\n\
+			- See ([docs](https://a.b))"
+		);
+		assert_eq!(
+			release_notes(&release("v2.1.0", "Small fixes")).unwrap(),
+			"## 2.1.0\n\nSmall fixes"
+		);
+		assert!(release_notes(&release("v2.1.0", "## 2.1.0 (2026-12-03)")).is_none());
+		assert!(release_notes(&release("v2.1.0", "")).is_none());
 	}
 
 	#[test]

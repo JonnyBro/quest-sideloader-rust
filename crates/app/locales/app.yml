@@ -2479,6 +2479,18 @@ upd.hint:
   en: "Open the release page on GitHub"
   ru: "Открыть страницу релиза на GitHub"
   uk: "Відкрити сторінку релізу на GitHub"
+upd.page:
+  en: "Release page"
+  ru: "Страница релиза"
+  uk: "Сторінка релізу"
+upd.notes_hint:
+  en: "See what changed"
+  ru: "Посмотреть, что изменилось"
+  uk: "Переглянути, що змінилося"
+upd.no_notes:
+  en: "This release has no list of changes."
+  ru: "У этого релиза нет списка изменений."
+  uk: "У цього релізу немає списку змін."
 set.app_updates:
   en: "App updates"
   ru: "Обновления приложения"
