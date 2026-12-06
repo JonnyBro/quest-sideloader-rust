@@ -1,0 +1,151 @@
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+  push:
+    branches:
+      - main
+    paths:
+      - "Cargo.lock"
+      - ".github/workflows/build.yml"
+  schedule:
+    - cron: "0 3 * * 1,4"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: windows-x86_64
+            os: windows-latest
+            targets: x86_64-pc-windows-msvc
+          - name: linux-x86_64
+            os: ubuntu-22.04
+            targets: x86_64-unknown-linux-gnu
+          - name: macos-universal
+            os: macos-latest
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag matches Cargo.toml version
+        if: inputs.release
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match the workspace version $version"
+            exit 1
+          fi
+
+      - name: Check mirror key secrets
+        if: inputs.release
+        shell: bash
+        env:
+          QSR_CLIENT_ID: ${{ secrets.QSR_CLIENT_ID }}
+          QSR_BUILD_SECRET: ${{ secrets.QSR_BUILD_SECRET }}
+        run: |
+          if [ -z "$QSR_CLIENT_ID" ] || [ -z "$QSR_BUILD_SECRET" ]; then
+            echo "::warning::QSR_CLIENT_ID or QSR_BUILD_SECRET isn't set; a release without them can't get a mirror key"
+          fi
+
+      - name: Install Rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add ${{ matrix.targets }}
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang pkg-config libfontconfig-dev libfreetype-dev \
+            libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev \
+            libxcb1-dev libvulkan-dev
+
+      - uses: rui314/setup-mold@v1
+        if: runner.os == 'Linux'
+
+      - name: Install Metal toolchain
+        if: runner.os == 'macOS'
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+
+      - uses: Swatinem/rust-cache@v2
+        id: cache
+        with:
+          key: ${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build
+        if: inputs.release || steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          QSR_CLIENT_ID: ${{ secrets.QSR_CLIENT_ID }}
+          QSR_BUILD_SECRET: ${{ secrets.QSR_BUILD_SECRET }}
+        run: |
+          for target in ${{ matrix.targets }}; do
+            cargo build --release --locked --target "$target" -p quest-sideloader
+          done
+
+      - name: Package
+        if: inputs.release
+        shell: bash
+        run: |
+          name="quest-sideloader-$GITHUB_REF_NAME-${{ matrix.name }}"
+          mkdir -p "dist/$name"
+          cp LICENSE README.md "dist/$name/"
+          case "${{ matrix.name }}" in
+            windows-*)
+              cp target/x86_64-pc-windows-msvc/release/quest-sideloader.exe "dist/$name/"
+              iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+              [ -x "$iscc" ] || choco install innosetup -y --no-progress
+              "$iscc" -Q "-DAppVersion=${GITHUB_REF_NAME#v}" \
+                "-O$(cygpath -w "$PWD/dist")" "-F$name-setup" \
+                crates/app/windows/installer.iss
+              cd dist && 7z a -tzip "$name.zip" "$name" > /dev/null
+              ;;
+            linux-*)
+              cp target/x86_64-unknown-linux-gnu/release/quest-sideloader "dist/$name/"
+              cp crates/app/assets/app-icon/quest-sideloader.desktop \
+                crates/app/assets/app-icon/quest-sideloader.png "dist/$name/"
+              tar -C dist -czf "dist/$name.tar.gz" "$name"
+              ;;
+            macos-*)
+              app="dist/$name/Quest Sideloader.app/Contents"
+              mkdir -p "$app/MacOS" "$app/Resources"
+              lipo -create -output "$app/MacOS/quest-sideloader" \
+                target/aarch64-apple-darwin/release/quest-sideloader \
+                target/x86_64-apple-darwin/release/quest-sideloader
+              cp crates/app/assets/app-icon/quest-sideloader.icns "$app/Resources/"
+              sed "s/@VERSION@/${GITHUB_REF_NAME#v}/g" crates/app/macos/Info.plist > "$app/Info.plist"
+              # Ad-hoc signature: there is no Developer ID, but Apple Silicon
+              # refuses to run a bundle whose signature doesn't match its contents.
+              codesign --force --sign - "dist/$name/Quest Sideloader.app"
+              (cd dist && ditto -c -k --keepParent "$name" "$name.zip")
+              ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.release
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*.exe
+          if-no-files-found: error
