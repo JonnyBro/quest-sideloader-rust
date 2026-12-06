@@ -134,6 +134,17 @@ impl CatalogView {
 				let c = self.cols;
 				table_row(("game", pos), ROW_HEIGHT, &theme)
 					.when(selected, |r| r.bg(theme.list_active))
+					// An overlay, since a border of the row itself would shift the columns.
+					.when(self.favorites.contains(&game.package), |r| {
+						r.child(
+							div()
+								.absolute()
+								.inset_0()
+								.border_1()
+								.border_color(theme.warning)
+								.rounded(theme.radius),
+						)
+					})
 					.on_click(cx.listener(move |this, _, _, cx| this.toggle(index, cx)))
 					.child(cover(&catalog, game, COVER, &theme))
 					.child(
@@ -248,6 +259,8 @@ impl CatalogView {
 						.border_1()
 						.border_color(if selected {
 							theme.list_active_border
+						} else if self.favorites.contains(&game.package) {
+							theme.warning
 						} else {
 							theme.border
 						})
