@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::catalog::Mirror;
 use crate::error::{Error, IoContext, Result};
 use crate::paths::AppPaths;
+use crate::proxy::ProxySettings;
 
 pub const MAX_CONCURRENT_DOWNLOADS: u8 = 5;
 
@@ -113,6 +114,8 @@ pub struct Settings {
 	/// Packages the catalog leaves out unless asked to show them.
 	#[serde(skip_serializing_if = "Vec::is_empty")]
 	pub hidden_games: Vec<String>,
+	#[serde(skip_serializing_if = "ProxySettings::is_default")]
+	pub proxy: ProxySettings,
 }
 
 impl Settings {
@@ -293,6 +296,7 @@ impl Default for Settings {
 			update_ignored: Vec::new(),
 			favorite_games: Vec::new(),
 			hidden_games: Vec::new(),
+			proxy: ProxySettings::default(),
 		}
 	}
 }
@@ -446,6 +450,13 @@ mod tests {
 			update_ignored: vec!["com.beatgames.beatsaber".into()],
 			favorite_games: vec!["com.beatgames.beatsaber".into()],
 			hidden_games: vec!["com.example.hidden".into()],
+			proxy: ProxySettings {
+				kind: crate::proxy::ProxyKind::Socks5,
+				host: "127.0.0.1".into(),
+				port: 1080,
+				username: "me".into(),
+				password: "secret".into(),
+			},
 		};
 		settings.save(&paths).unwrap();
 		assert_eq!(Settings::load(&paths).unwrap(), settings);

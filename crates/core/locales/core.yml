@@ -1039,3 +1039,11 @@ eng.leftovers_removed:
   en: "Removed the leftovers of %{n} app(s)"
   ru: "Удалены остатки приложений: %{n}"
   uk: "Видалено залишки застосунків: %{n}"
+proxy.no_host:
+  en: "proxy address is empty"
+  ru: "не указан адрес прокси"
+  uk: "не вказано адресу проксі"
+proxy.bad_host:
+  en: "invalid proxy address: %{host}"
+  ru: "неверный адрес прокси: %{host}"
+  uk: "неправильна адреса проксі: %{host}"

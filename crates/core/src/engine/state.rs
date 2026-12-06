@@ -293,6 +293,7 @@ impl State {
 					|| settings.max_concurrent_downloads != self.settings.max_concurrent_downloads;
 				let mirror_changed = settings.active_mirror() != self.settings.active_mirror();
 				self.settings = settings.clone();
+				crate::proxy::apply(&self.settings.proxy);
 				self.sink.emit(Event::SettingsSaved(settings));
 				if adb_changed {
 					self.restart_tracker();

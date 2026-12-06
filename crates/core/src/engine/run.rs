@@ -25,6 +25,7 @@ pub(super) async fn run(
 	sink: EventSink,
 ) {
 	tracing::info!("engine started");
+	crate::proxy::apply(&settings.proxy);
 	let adb = AdbServer::with_port(settings.adb_path.clone(), adb_port);
 	let tracker = devices::spawn_tracker(adb.clone(), sink.clone());
 	let mut library = library::Library::new(

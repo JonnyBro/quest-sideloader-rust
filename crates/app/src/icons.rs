@@ -16,6 +16,7 @@ icon_assets!(
 		Gamepad2,
 		LibraryBig,
 		MonitorSmartphone,
+		Network,
 		RectangleGoggles,
 		Scissors,
 		Upload
@@ -59,6 +60,7 @@ pub enum AppIcon {
 	Upload,
 	Cut,
 	Paste,
+	Network,
 }
 
 impl AppIcon {
@@ -80,6 +82,7 @@ impl AppIcon {
 			Self::Upload => IconName::Upload,
 			Self::Cut => IconName::Scissors,
 			Self::Paste => IconName::ClipboardPaste,
+			Self::Network => IconName::Network,
 		}
 	}
 }

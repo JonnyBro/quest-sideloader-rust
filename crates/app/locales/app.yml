@@ -2607,3 +2607,51 @@ console.app_log:
   en: "Log of %{name}. If it isn't running, start it on the headset. Stop ends the log."
   ru: "Журнал %{name}. Если приложение не запущено, запустите его на шлеме. \"Стоп\" завершает журнал."
   uk: "Журнал %{name}. Якщо застосунок не запущено, запустіть його на шоломі. \"Стоп\" завершує журнал."
+set.cat_network:
+  en: "Network"
+  ru: "Сеть"
+  uk: "Мережа"
+set.proxy_intro:
+  en: "All app traffic goes through this proxy: mirrors, catalog, app updates and tool downloads. Connections to the headset are not affected."
+  ru: "Через этот прокси идет весь трафик приложения: зеркала, каталог, обновления приложения и загрузка инструментов. Подключение к шлему он не затрагивает."
+  uk: "Через цей проксі йде весь трафік застосунку: дзеркала, каталог, оновлення застосунку та завантаження інструментів. Підключення до шолома він не зачіпає."
+set.proxy:
+  en: "Proxy"
+  ru: "Прокси"
+  uk: "Проксі"
+set.proxy_system:
+  en: "System"
+  ru: "Системный"
+  uk: "Системний"
+set.proxy_system_hint:
+  en: "Uses the HTTPS_PROXY and HTTP_PROXY environment variables if they are set, otherwise connects directly. On Windows and macOS, app updates and tool downloads also follow the system proxy settings, but mirrors only read the variables."
+  ru: "Берет прокси из переменных окружения HTTPS_PROXY и HTTP_PROXY, если они заданы. Иначе подключается напрямую. На Windows и macOS обновления приложения и загрузка инструментов учитывают еще и системные настройки прокси, а зеркала смотрят только на переменные."
+  uk: "Бере проксі зі змінних оточення HTTPS_PROXY і HTTP_PROXY, якщо їх задано. Інакше підключається напряму. На Windows і macOS оновлення застосунку та завантаження інструментів враховують ще й системні налаштування проксі, а дзеркала дивляться лише на змінні."
+set.proxy_address:
+  en: "Address and port"
+  ru: "Адрес и порт"
+  uk: "Адреса і порт"
+set.proxy_host_hint:
+  en: "127.0.0.1 or proxy.example.org"
+  ru: "127.0.0.1 или proxy.example.org"
+  uk: "127.0.0.1 або proxy.example.org"
+set.proxy_port_hint:
+  en: "Port"
+  ru: "Порт"
+  uk: "Порт"
+set.proxy_optional:
+  en: "optional"
+  ru: "необязательно"
+  uk: "необов'язково"
+set.proxy_username:
+  en: "Username"
+  ru: "Имя пользователя"
+  uk: "Ім'я користувача"
+set.proxy_password:
+  en: "Password"
+  ru: "Пароль"
+  uk: "Пароль"
+set.proxy_scope:
+  en: "Applies to new requests after saving; downloads already running keep their connection. The password is stored in the settings file as plain text."
+  ru: "Действует на новые запросы после сохранения. Уже идущие загрузки сохраняют свое подключение. Пароль хранится в файле настроек открытым текстом."
+  uk: "Діє на нові запити після збереження. Завантаження, що вже йдуть, зберігають своє підключення. Пароль зберігається у файлі налаштувань відкритим текстом."
