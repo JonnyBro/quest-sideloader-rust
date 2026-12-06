@@ -13,6 +13,7 @@ mod format;
 pub mod mirror_key;
 pub mod paths;
 pub mod platform_tools;
+pub mod proxy;
 pub mod rclone_tool;
 pub mod rename;
 pub mod saves;

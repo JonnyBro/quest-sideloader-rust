@@ -15,6 +15,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use quest_sideloader_core::proxy::ProxyKind;
 use quest_sideloader_core::rename::KeyStore;
 use quest_sideloader_core::settings::{Language, MAX_CONCURRENT_DOWNLOADS, SpeedUnit, Theme};
 use quest_sideloader_core::{AppPaths, Command, Engine, Settings};
@@ -28,15 +29,17 @@ use crate::widgets::{column_header, table_row};
 enum Category {
 	Appearance,
 	Downloads,
+	Network,
 	Mirrors,
 	Tools,
 	Keys,
 }
 
 impl Category {
-	const ALL: [Category; 5] = [
+	const ALL: [Category; 6] = [
 		Category::Appearance,
 		Category::Downloads,
+		Category::Network,
 		Category::Mirrors,
 		Category::Tools,
 		Category::Keys,
@@ -46,6 +49,7 @@ impl Category {
 		match self {
 			Category::Appearance => t!("set.cat_appearance"),
 			Category::Downloads => t!("set.cat_downloads"),
+			Category::Network => t!("set.cat_network"),
 			Category::Mirrors => t!("mir.heading"),
 			Category::Tools => t!("set.cat_tools"),
 			Category::Keys => t!("set.cat_keys"),
@@ -57,6 +61,7 @@ impl Category {
 		match self {
 			Category::Appearance => Icon::new(IconName::Palette),
 			Category::Downloads => Icon::from(AppIcon::Downloads),
+			Category::Network => Icon::from(AppIcon::Network),
 			Category::Mirrors => Icon::new(IconName::Globe),
 			Category::Tools => Icon::from(AppIcon::Console),
 			Category::Keys => Icon::new(IconName::Asterisk),
@@ -91,6 +96,10 @@ pub struct SettingsView {
 	adb_path: Entity<InputState>,
 	rclone_path: Entity<InputState>,
 	speed: Entity<InputState>,
+	proxy_host: Entity<InputState>,
+	proxy_port: Entity<InputState>,
+	proxy_username: Entity<InputState>,
+	proxy_password: Entity<InputState>,
 	keys: KeyStore,
 	key_rows: Option<Vec<KeyRow>>,
 	key_message: Option<Result<String, String>>,
@@ -115,6 +124,14 @@ impl SettingsView {
 		let adb_path = input(cx, t!("set.adb_hint").into_owned());
 		let rclone_path = input(cx, t!("set.rclone_hint").into_owned());
 		let speed = input(cx, "0".to_owned());
+		let proxy_host = input(cx, t!("set.proxy_host_hint").into_owned());
+		let proxy_port = input(cx, t!("set.proxy_port_hint").into_owned());
+		let proxy_username = input(cx, t!("set.proxy_optional").into_owned());
+		let proxy_password = cx.new(|cx| {
+			InputState::new(window, cx)
+				.masked(true)
+				.placeholder(t!("set.proxy_optional").into_owned())
+		});
 		let subscriptions = vec![
 			cx.subscribe_in(&downloads_dir, window, |this, input, event, _, cx| {
 				if matches!(event, InputEvent::Change) {
@@ -141,6 +158,30 @@ impl SettingsView {
 					cx.notify();
 				}
 			}),
+			cx.subscribe_in(&proxy_host, window, |this, input, event, _, cx| {
+				if matches!(event, InputEvent::Change) {
+					this.draft.proxy.host = input.read(cx).value().trim().to_owned();
+					cx.notify();
+				}
+			}),
+			cx.subscribe_in(&proxy_port, window, |this, input, event, _, cx| {
+				if matches!(event, InputEvent::Change) {
+					this.draft.proxy.port = input.read(cx).value().trim().parse().unwrap_or(0);
+					cx.notify();
+				}
+			}),
+			cx.subscribe_in(&proxy_username, window, |this, input, event, _, cx| {
+				if matches!(event, InputEvent::Change) {
+					this.draft.proxy.username = input.read(cx).value().to_string();
+					cx.notify();
+				}
+			}),
+			cx.subscribe_in(&proxy_password, window, |this, input, event, _, cx| {
+				if matches!(event, InputEvent::Change) {
+					this.draft.proxy.password = input.read(cx).value().to_string();
+					cx.notify();
+				}
+			}),
 		];
 		let mut view = Self {
 			engine,
@@ -155,6 +196,10 @@ impl SettingsView {
 			adb_path,
 			rclone_path,
 			speed,
+			proxy_host,
+			proxy_port,
+			proxy_username,
+			proxy_password,
 			keys: KeyStore::new(paths.signing_dir()),
 			key_rows: None,
 			key_message: None,
@@ -248,6 +293,15 @@ impl SettingsView {
 			window,
 			cx,
 		);
+		let proxy = self.draft.proxy.clone();
+		set(&self.proxy_host, proxy.host, window, cx);
+		let port = match proxy.port {
+			0 => String::new(),
+			port => port.to_string(),
+		};
+		set(&self.proxy_port, port, window, cx);
+		set(&self.proxy_username, proxy.username, window, cx);
+		set(&self.proxy_password, proxy.password, window, cx);
 	}
 
 	/// Applied and saved right away, without touching the draft's other edits.
@@ -733,6 +787,72 @@ impl SettingsView {
 			))
 	}
 
+	fn network(&self, cx: &mut Context<Self>) -> impl IntoElement {
+		let kind = self.draft.proxy.kind;
+		let error = self.draft.proxy.url(true).err();
+		v_flex()
+			.gap_4()
+			.child(hint(t!("set.proxy_intro").into(), cx))
+			.child(field(
+				t!("set.proxy").into(),
+				h_flex().gap_1().children(
+					[
+						("proxy-system", ProxyKind::System, t!("set.proxy_system")),
+						("proxy-http", ProxyKind::Http, "HTTP".into()),
+						("proxy-socks5", ProxyKind::Socks5, "SOCKS5".into()),
+					]
+					.into_iter()
+					.map(|(id, value, label)| {
+						Button::new(id)
+							.label(label.into_owned())
+							.small()
+							.outline()
+							.selected(kind == value)
+							.on_click(cx.listener(move |this, _, _, cx| {
+								this.draft.proxy.kind = value;
+								cx.notify();
+							}))
+					}),
+				),
+				cx,
+			))
+			.when(kind == ProxyKind::System, |d| {
+				d.child(hint(t!("set.proxy_system_hint").into(), cx))
+			})
+			.when(kind != ProxyKind::System, |d| {
+				d.child(field(
+					t!("set.proxy_address").into(),
+					v_flex()
+						.gap_1()
+						.child(
+							h_flex()
+								.gap_2()
+								.child(div().flex_1().child(Input::new(&self.proxy_host).small()))
+								.child(
+									div()
+										.w(px(100.))
+										.child(Input::new(&self.proxy_port).small()),
+								),
+						)
+						.when_some(error, |d, error| {
+							d.child(div().text_sm().text_color(cx.theme().danger).child(error))
+						}),
+					cx,
+				))
+				.child(field(
+					t!("set.proxy_username").into(),
+					Input::new(&self.proxy_username).small(),
+					cx,
+				))
+				.child(field(
+					t!("set.proxy_password").into(),
+					Input::new(&self.proxy_password).small().mask_toggle(),
+					cx,
+				))
+				.child(hint(t!("set.proxy_scope").into(), cx))
+			})
+	}
+
 	/// Removing one saves at once.
 	fn held_updates(&self, cx: &mut Context<Self>) -> AnyElement {
 		let packages = &self.saved.update_ignored;
@@ -1118,7 +1238,9 @@ impl SettingsView {
 
 	fn save_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
 		let theme = cx.theme();
-		let can_save = !self.saving && !self.draft.downloads_dir.as_os_str().is_empty();
+		let can_save = !self.saving
+			&& !self.draft.downloads_dir.as_os_str().is_empty()
+			&& self.draft.proxy.url(true).is_ok();
 		h_flex()
 			.px_6()
 			.py_3()
@@ -1179,6 +1301,7 @@ impl Render for SettingsView {
 		let body = match self.category {
 			Category::Appearance => self.appearance(cx).into_any_element(),
 			Category::Downloads => self.downloads(cx).into_any_element(),
+			Category::Network => self.network(cx).into_any_element(),
 			Category::Mirrors => self.mirrors(cx).into_any_element(),
 			Category::Tools => self.tools(cx).into_any_element(),
 			Category::Keys => self.keys(cx).into_any_element(),

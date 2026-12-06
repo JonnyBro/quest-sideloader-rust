@@ -152,8 +152,8 @@ impl Fetcher {
 				.map_err(super::io_err(parent))?;
 		}
 		let at = location(mirror);
-		let copy = |key: Option<&str>| {
-			let mut command = self.rclone_command(at.config_file, key);
+		let copy = |key: Option<&str>| -> Result<_, CatalogError> {
+			let mut command = self.rclone_command(at.config_file, key)?;
 			command
 				.arg("copyto")
 				.arg(at.path(remote_path))
@@ -164,16 +164,16 @@ impl Fetcher {
 				.args(["--multi-thread-streams", "0"])
 				.args(["--retries", "3", "--low-level-retries", "10"])
 				.args(self.rclone_bwlimit(concurrent));
-			command
+			Ok(command)
 		};
 		let key = self.key_or_stop(mirror).await?;
 		let result = self
-			.run_rclone(copy(key.as_deref()), progress)
+			.run_rclone(copy(key.as_deref())?, progress)
 			.await
 			.map_err(|e| with_status(e, &at.shown));
 		let result = match self.renewed_key(mirror, key, &result).await {
 			Some(fresh) => self
-				.run_rclone(copy(Some(&fresh)), progress)
+				.run_rclone(copy(Some(&fresh))?, progress)
 				.await
 				.map_err(|e| with_status(e, &at.shown)),
 			None => result,
@@ -223,7 +223,7 @@ impl Fetcher {
 		file: &Path,
 		progress: FetchProgress<'_>,
 	) -> Result<(), CatalogError> {
-		let mut command = self.rclone_command(access.config_file, None);
+		let mut command = self.rclone_command(access.config_file, None)?;
 		command
 			.arg("copy")
 			.arg(file)
@@ -259,7 +259,7 @@ impl Fetcher {
 		folder: &str,
 		key: Option<&str>,
 	) -> Result<Vec<RemoteFile>, CatalogError> {
-		let mut command = self.rclone_command(at.config_file, key);
+		let mut command = self.rclone_command(at.config_file, key)?;
 		command
 			.arg("lsjson")
 			.arg("--files-only")
@@ -348,8 +348,13 @@ impl Fetcher {
 		}
 	}
 
-	fn rclone_command(&self, config_file: &Path, key: Option<&str>) -> tokio::process::Command {
+	fn rclone_command(
+		&self,
+		config_file: &Path,
+		key: Option<&str>,
+	) -> Result<tokio::process::Command, CatalogError> {
 		let mut command = tokio::process::Command::new(&self.rclone);
+		crate::proxy::configure_command(&mut command).map_err(CatalogError::Config)?;
 		// Through the environment rather than `--header`, so the key doesn't
 		// show up in other users' process lists.
 		if let Some(key) = key {
@@ -376,7 +381,7 @@ impl Fetcher {
 			const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 			command.creation_flags(CREATE_NO_WINDOW);
 		}
-		command
+		Ok(command)
 	}
 
 	/// rclone can't share a limit between processes: each gets it divided by
@@ -544,6 +549,12 @@ fn describe_command(command: &tokio::process::Command) -> String {
 		.any(|(k, v)| k == "RCLONE_HEADER" && v.is_some())
 	{
 		text.push_str(" [with RCLONE_HEADER]");
+	}
+	if std
+		.get_envs()
+		.any(|(k, v)| k == "HTTPS_PROXY" && v.is_some())
+	{
+		text.push_str(" [via proxy]");
 	}
 	text
 }

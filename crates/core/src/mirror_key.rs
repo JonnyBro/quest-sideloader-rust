@@ -289,7 +289,8 @@ async fn request(
 		retry_in: RETRY_FAILED,
 	};
 	// The mirror requires HTTP/2 (negotiated over TLS) and this user agent.
-	let client = reqwest::Client::builder()
+	let client = crate::proxy::client_builder()
+		.map_err(failed)?
 		.user_agent(USER_AGENT)
 		.connect_timeout(Duration::from_secs(20))
 		.read_timeout(Duration::from_secs(60))
