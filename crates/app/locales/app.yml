@@ -231,6 +231,14 @@ files.push_hint:
   en: "Copies files into the open folder. You can also drag them onto this list."
   ru: "Копирует файлы в открытую папку. Их можно и просто перетащить на этот список."
   uk: "Копіює файли у відкриту теку. Їх можна й просто перетягнути на цей список."
+files.col_owner:
+  en: "Owner"
+  ru: "Владелец"
+  uk: "Власник"
+files.col_group:
+  en: "Group"
+  ru: "Группа"
+  uk: "Група"
 files.col_modified:
   en: "Modified"
   ru: "Изменён"
@@ -1843,6 +1851,22 @@ rn.loader_hint:
   en: "A patched libovrplatformloader.so you got yourself, for example from the eventhorizon project. The app doesn't download it; the report in the copy's folder lists both files' SHA-256."
   ru: "Пропатченный libovrplatformloader.so, который вы взяли сами, например из проекта eventhorizon. Программа его не скачивает; в отчёте в папке копии записаны SHA-256 обоих файлов."
   uk: "Пропатчений libovrplatformloader.so, який ви взяли самі, наприклад з проєкту eventhorizon. Програма його не завантажує; у звіті в теці копії записано SHA-256 обох файлів."
+rn.key_name:
+  en: "Key name"
+  ru: "Имя ключа"
+  uk: "Ім'я ключа"
+rn.key_name_placeholder:
+  en: "same as the package"
+  ru: "как имя пакета"
+  uk: "як ім'я пакета"
+rn.key_name_hint:
+  en: "Goes into CN of the signing certificate. Set once, when the key for this package is created. Empty means the package name."
+  ru: "Записывается в CN сертификата подписи. Задается один раз, при создании ключа для этого пакета. Если пусто, будет имя пакета."
+  uk: "Записується в CN сертифіката підпису. Задається один раз, під час створення ключа для цього пакета. Якщо порожньо, буде ім'я пакета."
+rn.key_exists:
+  en: "This package already has a key. The copy is signed with it, and the key keeps its name."
+  ru: "Для этого пакета ключ уже есть, копия будет подписана им, имя ключа не изменится."
+  uk: "Для цього пакета ключ уже є, копія буде підписана ним, ім'я ключа не зміниться."
 rn.output:
   en: "The copy goes to %{path}"
   ru: "Копия будет в %{path}"
@@ -1851,10 +1875,14 @@ rn.output_exists:
   en: "That folder already exists; delete it on the Downloads tab to build again"
   ru: "Такая папка уже есть; удалите её на вкладке Загрузки, чтобы собрать заново"
   uk: "Така тека вже є; видаліть її на вкладці Завантаження, щоб зібрати заново"
-rn.started:
-  en: "Building; progress is on the Downloads tab"
-  ru: "Идёт сборка; ход виден на вкладке Загрузки"
-  uk: "Іде збирання; хід видно на вкладці Завантаження"
+rn.starting:
+  en: "Starting the build..."
+  ru: "Запуск сборки..."
+  uk: "Запуск збирання..."
+rn.cancelled:
+  en: "Build cancelled"
+  ru: "Сборка отменена"
+  uk: "Збирання скасовано"
 rn.debuggable:
   en: "Make the copy debuggable, so backups get all its saves"
   ru: "Сделать копию debuggable, чтобы бэкап брал все её сохранения"

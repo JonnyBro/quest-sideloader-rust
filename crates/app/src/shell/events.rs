@@ -173,6 +173,10 @@ impl Shell {
 				self.rename
 					.update(cx, |r, cx| r.on_analysis(id, result, window, cx));
 			}
+			Event::CopyStarted { id, task } => {
+				self.rename
+					.update(cx, |r, cx| r.on_copy_started(id, task, cx));
+			}
 			Event::Inspection { id, result } => {
 				self.inspector
 					.update(cx, |i, cx| i.on_result(id, result, cx));
@@ -223,6 +227,10 @@ impl Shell {
 			.update(cx, |d, cx| d.on_task(for_downloads, cx));
 		let for_panel = task.clone();
 		self.tasks_view.update(cx, |t, cx| t.on_task(for_panel, cx));
+		if task.kind == TaskKind::Rename {
+			let for_rename = task.clone();
+			self.rename.update(cx, |r, cx| r.on_task(for_rename, cx));
+		}
 		if finished && (task.state == TaskState::Done || task.kind == TaskKind::Download) {
 			// Downloads add release folders, or leave a part behind when they
 			// stop; installs may remove folders.

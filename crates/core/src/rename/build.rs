@@ -29,6 +29,8 @@ pub struct BuildRequest {
 	pub loader: Option<PathBuf>,
 	/// So `run-as` works and backups get all of its files.
 	pub debuggable: bool,
+	/// Common name for a key made by this build; an existing key keeps its own.
+	pub key_name: Option<String>,
 	pub dest_dir: PathBuf,
 }
 
@@ -218,7 +220,7 @@ fn build_into(
 	drop(zip);
 
 	report(Update::Stage(t!("ren.stage_key").into_owned()));
-	let key = keys.load_or_create(new)?;
+	let key = keys.load_or_create(new, request.key_name.as_deref())?;
 	lines.push(String::new());
 	lines.push(format!(
 		"Signing certificate SHA-256: {}",
@@ -398,6 +400,7 @@ mod tests {
 			new_package: "com.copy".into(),
 			loader: Some(loader),
 			debuggable: true,
+			key_name: None,
 			dest_dir: dir.path().to_path_buf(),
 		};
 		let out = build(&request, &keys, &|_| {}).unwrap();
@@ -484,6 +487,7 @@ mod tests {
 			new_package: "com.copy".into(),
 			loader: None,
 			debuggable: false,
+			key_name: None,
 			dest_dir: dir.path().to_path_buf(),
 		};
 		let out = build(&request, &keys, &|_| {}).unwrap();

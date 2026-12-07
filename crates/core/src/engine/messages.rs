@@ -209,13 +209,17 @@ pub enum Command {
 		id: u64,
 		path: PathBuf,
 	},
-	/// Into the downloads folder.
+	/// Into the downloads folder. Answered with [`Event::CopyStarted`]
+	/// carrying the same `id`.
 	BuildCopy {
+		id: u64,
 		source: PathBuf,
 		new_package: String,
 		/// The user's replacement for the Platform SDK loader.
 		loader: Option<PathBuf>,
 		debuggable: bool,
+		/// Common name for a new signing key.
+		key_name: Option<String>,
 		title: String,
 	},
 }
@@ -315,6 +319,11 @@ pub enum Event {
 	Inspection {
 		id: u64,
 		result: std::result::Result<Box<crate::rename::Inspection>, String>,
+	},
+	/// Its progress comes as [`Event::TaskUpdated`] for this `task`.
+	CopyStarted {
+		id: u64,
+		task: TaskId,
 	},
 	Notice(String),
 	Error(String),

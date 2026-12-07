@@ -22,5 +22,5 @@ pub use analyze::{
 };
 pub use build::{BuildError, BuildRequest, build, output_dir};
 pub use inspect::{Certificate, Feature, Inspection, Signature, inspect};
-pub use keys::{KeyError, KeyStore, SigningKey};
+pub use keys::{KeyError, KeyStore, MAX_KEY_NAME, SigningKey, check_key_name};
 pub use token::rename_value;

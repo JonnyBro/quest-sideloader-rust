@@ -271,6 +271,7 @@ impl Shell {
 				engine.clone(),
 				settings.downloads_dir.clone(),
 				ui.rename_loader.clone(),
+				KeyStore::new(paths.signing_dir()),
 			)
 		});
 		let inspector = cx.new(|_| InspectorView::new(engine.clone()));

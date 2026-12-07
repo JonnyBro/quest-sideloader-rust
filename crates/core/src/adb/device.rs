@@ -393,6 +393,15 @@ impl Device {
 			};
 			let out = self.shell_with_timeout(&command, MOVE_TIMEOUT).await?;
 			if out.success() {
+				// Android/data is plain ext4 here, so new files are shell's with 660 and the game
+				// can't open them. The package folder stays 2770, so other apps still can't get in.
+				let open_up = format!(
+					"find {dest} -user $(id -u) -exec chmod o+rwX {{}} + 2>/dev/null",
+					dest = q(remote),
+				);
+				if let Err(e) = self.shell_with_timeout(&open_up, MOVE_TIMEOUT).await {
+					tracing::warn!(%remote, "could not open pushed files to the app: {e}");
+				}
 				Ok(())
 			} else {
 				Err(AdbError::PushFailed {
@@ -739,7 +748,7 @@ mod tests {
 				b"0123456789".to_vec()
 			)]
 		);
-		let [moved, removed] = rec.shell.as_slice() else {
+		let [moved, opened, removed] = rec.shell.as_slice() else {
 			panic!("{:?}", rec.shell);
 		};
 		let tmp = removed.strip_prefix("rm -rf ").unwrap();
@@ -749,6 +758,10 @@ mod tests {
 			&format!(
 				"mkdir -p /sdcard/Android/obb && if [ -d /sdcard/Android/obb/com.x ]; then cp -R {tmp}/item/. /sdcard/Android/obb/com.x; else mv {tmp}/item /sdcard/Android/obb/com.x; fi"
 			)
+		);
+		assert_eq!(
+			opened,
+			"find /sdcard/Android/obb/com.x -user $(id -u) -exec chmod o+rwX {} + 2>/dev/null"
 		);
 		assert_eq!(sent.into_inner(), 10);
 	}

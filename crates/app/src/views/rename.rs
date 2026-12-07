@@ -5,6 +5,7 @@ use std::rc::Rc;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::progress::Progress;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tooltip::Tooltip;
@@ -14,10 +15,10 @@ use gpui_kit::component::{
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use quest_sideloader_core::rename::{
-	Analysis, ChangeKind, apk_name, check_package, obb_name, output_dir, rename_value,
-	suggest_package,
+	Analysis, ChangeKind, KeyStore, apk_name, check_key_name, check_package, obb_name, output_dir,
+	rename_value, suggest_package,
 };
-use quest_sideloader_core::{Command, Engine};
+use quest_sideloader_core::{Command, Engine, TaskId, TaskSnapshot, TaskState};
 
 use crate::icons::AppIcon;
 use crate::theme::Mono;
@@ -36,12 +37,28 @@ struct Item {
 	path: PathBuf,
 	state: State,
 	new_package: Entity<InputState>,
+	/// Common name for the signing key, when the copy's package has none yet.
+	key_name: Entity<InputState>,
 	use_loader: bool,
 	debuggable: bool,
-	/// A build was started; its progress is on the Downloads tab.
-	started: bool,
+	/// The last build started from here.
+	build: Option<Build>,
 	folded: Vec<&'static str>,
-	_changes: Subscription,
+	_changes: Vec<Subscription>,
+}
+
+/// `snapshot` is `None` until the engine reports the task.
+struct Build {
+	task: Option<TaskId>,
+	snapshot: Option<TaskSnapshot>,
+}
+
+impl Build {
+	fn running(&self) -> bool {
+		self.snapshot
+			.as_ref()
+			.is_none_or(|s| !s.state.is_finished())
+	}
 }
 
 impl Item {
@@ -64,13 +81,20 @@ pub struct RenameView {
 	selected: Option<u64>,
 	next_id: u64,
 	loader: Option<PathBuf>,
+	keys: KeyStore,
 }
 
 impl RenameView {
-	pub fn new(engine: Rc<Engine>, downloads_dir: PathBuf, loader: Option<PathBuf>) -> Self {
+	pub fn new(
+		engine: Rc<Engine>,
+		downloads_dir: PathBuf,
+		loader: Option<PathBuf>,
+		keys: KeyStore,
+	) -> Self {
 		Self {
 			engine,
 			downloads_dir,
+			keys,
 			items: Vec::new(),
 			selected: None,
 			next_id: 0,
@@ -101,19 +125,28 @@ impl RenameView {
 			path: path.clone(),
 		});
 		let new_package = cx.new(|cx| InputState::new(window, cx));
-		let changes = cx.subscribe_in(&new_package, window, |_, _, event, _, cx| {
-			if matches!(event, InputEvent::Change) {
-				cx.notify();
-			}
+		let key_name = cx.new(|cx| {
+			InputState::new(window, cx).placeholder(t!("rn.key_name_placeholder").into_owned())
 		});
+		let changes = [&new_package, &key_name]
+			.into_iter()
+			.map(|input| {
+				cx.subscribe_in(input, window, |_, _, event, _, cx| {
+					if matches!(event, InputEvent::Change) {
+						cx.notify();
+					}
+				})
+			})
+			.collect();
 		self.items.push(Item {
 			id,
 			path,
 			state: State::Analyzing,
 			new_package,
+			key_name,
 			use_loader: false,
 			debuggable: false,
-			started: false,
+			build: None,
 			folded: Vec::new(),
 			_changes: changes,
 		});
@@ -143,6 +176,25 @@ impl RenameView {
 			Err(e) => State::Failed(e),
 		};
 		cx.notify();
+	}
+
+	pub fn on_copy_started(&mut self, id: u64, task: TaskId, cx: &mut Context<Self>) {
+		if let Some(build) = self.item_mut(id).and_then(|i| i.build.as_mut()) {
+			build.task = Some(task);
+			cx.notify();
+		}
+	}
+
+	pub fn on_task(&mut self, task: TaskSnapshot, cx: &mut Context<Self>) {
+		let build = self
+			.items
+			.iter_mut()
+			.filter_map(|i| i.build.as_mut())
+			.find(|b| b.task == Some(task.id));
+		if let Some(build) = build {
+			build.snapshot = Some(task);
+			cx.notify();
+		}
 	}
 
 	fn reanalyze(&mut self, id: u64, cx: &mut Context<Self>) {
@@ -373,6 +425,38 @@ impl RenameView {
 					.clone()
 					.map(|p| div().text_color(theme.danger).child(p)),
 			);
+		let typed_key_name = item.key_name.read(cx).value().trim().to_owned();
+		let new_key = problem.is_none() && !self.keys.has(new);
+		let key_problem = check_key_name(&typed_key_name).filter(|_| new_key);
+		let summary = summary.when(problem.is_none(), |d| {
+			d.child(fact(
+				t!("rn.key_name").into(),
+				if new_key {
+					v_flex()
+						.gap_1()
+						.child(div().w(px(340.)).child(Input::new(&item.key_name).small()))
+						.child(
+							div()
+								.text_sm()
+								.text_color(theme.muted_foreground)
+								.child(t!("rn.key_name_hint").into_owned()),
+						)
+						.children(
+							key_problem
+								.clone()
+								.map(|p| div().text_sm().text_color(theme.danger).child(p)),
+						)
+						.into_any_element()
+				} else {
+					div()
+						.text_sm()
+						.text_color(theme.muted_foreground)
+						.child(t!("rn.key_exists").into_owned())
+						.into_any_element()
+				},
+				&theme,
+			))
+		});
 
 		let mut warnings = v_flex().gap_2().text_sm();
 		if analysis.dex_count > 0 {
@@ -621,7 +705,9 @@ impl RenameView {
 		let out = output_dir(&item.path, &self.downloads_dir, new);
 		let loader_missing = item.use_loader && self.loader.is_none();
 		let exists = out.exists();
-		let can_build = problem.is_none() && !loader_missing && !exists;
+		let running = item.build.as_ref().is_some_and(Build::running);
+		let can_build =
+			problem.is_none() && key_problem.is_none() && !loader_missing && !exists && !running;
 		let block = if exists {
 			Some(t!("rn.output_exists"))
 		} else if loader_missing {
@@ -630,6 +716,11 @@ impl RenameView {
 			None
 		};
 		let (new_owned, title) = (new.to_owned(), analysis.title.clone());
+		let key_name = if new_key {
+			typed_key_name.clone()
+		} else {
+			String::new()
+		};
 		let build = h_flex()
 			.gap_3()
 			.child(
@@ -643,25 +734,25 @@ impl RenameView {
 						let Some(item) = this.item_mut(id) else {
 							return;
 						};
-						item.started = true;
+						item.build = Some(Build {
+							task: None,
+							snapshot: None,
+						});
 						let command = Command::BuildCopy {
+							id,
 							source: item.path.clone(),
 							new_package: new_owned.clone(),
 							loader: loader.filter(|_| item.use_loader),
 							debuggable: item.debuggable,
+							key_name: Some(key_name.clone()).filter(|n| !n.is_empty()),
 							title: title.clone(),
 						};
 						this.engine.send(command);
 						cx.notify();
 					})),
 			)
-			.when(item.started, |b| {
-				b.child(
-					div()
-						.text_sm()
-						.text_color(theme.muted_foreground)
-						.child(t!("rn.started").into_owned()),
-				)
+			.when_some(item.build.as_ref(), |b, build| {
+				b.child(build_status(build, &theme, cx))
 			});
 
 		v_flex()
@@ -871,5 +962,48 @@ impl Render for RenameView {
 			.size_full()
 			.child(header)
 			.child(div().flex_1().min_h_0().child(body))
+	}
+}
+
+fn build_status(build: &Build, theme: &Theme, cx: &App) -> AnyElement {
+	let Some(task) = &build.snapshot else {
+		return h_flex()
+			.gap_2()
+			.child(Spinner::new().small())
+			.child(
+				div()
+					.text_sm()
+					.text_color(theme.muted_foreground)
+					.child(t!("rn.starting").into_owned()),
+			)
+			.into_any_element();
+	};
+	let text = |text: String, color: Hsla| {
+		div()
+			.flex_1()
+			.min_w_0()
+			.text_sm()
+			.text_color(color)
+			.child(text)
+			.into_any_element()
+	};
+	match &task.state {
+		TaskState::Done => text(task.stage.clone(), theme.muted_foreground),
+		TaskState::Failed(e) => text(e.clone(), theme.danger),
+		TaskState::Cancelled => text(t!("rn.cancelled").into_owned(), theme.muted_foreground),
+		TaskState::Queued | TaskState::Running | TaskState::AwaitingReview => h_flex()
+			.flex_1()
+			.min_w_0()
+			.gap_2()
+			.child(match task.progress {
+				Some(p) => h_flex()
+					.gap_2()
+					.child(Progress::new("build-progress").value(p * 100.).w(px(200.)))
+					.child(div().text_sm().mono(cx).child(format!("{:.0}%", p * 100.)))
+					.into_any_element(),
+				None => Spinner::new().small().into_any_element(),
+			})
+			.child(text(task.stage.clone(), theme.muted_foreground))
+			.into_any_element(),
 	}
 }

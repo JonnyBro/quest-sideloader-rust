@@ -120,10 +120,12 @@ pub(super) async fn run(
 				});
 			}
 			Command::BuildCopy {
+				id: copy_id,
 				source,
 				new_package,
 				loader,
 				debuggable,
+				key_name,
 				title,
 			} => {
 				let id = state.new_task_id();
@@ -132,10 +134,15 @@ pub(super) async fn run(
 					new_package: new_package.clone(),
 					loader,
 					debuggable,
+					key_name,
 					dest_dir: state.settings.downloads_dir.clone(),
 				};
 				let keys = crate::rename::KeyStore::new(state.paths.signing_dir());
 				let title = t!("ren.task_title", name = title, package = new_package).into_owned();
+				state.sink.emit(Event::CopyStarted {
+					id: copy_id,
+					task: id,
+				});
 				let entry = rename::spawn(id, request, keys, title, state.sink.clone());
 				state.tasks.insert(id, entry);
 			}
