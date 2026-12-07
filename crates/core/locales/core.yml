@@ -1047,3 +1047,7 @@ proxy.bad_host:
   en: "invalid proxy address: %{host}"
   ru: "неверный адрес прокси: %{host}"
   uk: "неправильна адреса проксі: %{host}"
+ren.key_name_long:
+  en: "the key name is longer than %{max} characters"
+  ru: "имя ключа длиннее %{max} символов"
+  uk: "ім'я ключа довше за %{max} символів"

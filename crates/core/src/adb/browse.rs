@@ -18,6 +18,9 @@ pub struct RemoteEntry {
 	pub size: u64,
 	/// Unix seconds.
 	pub modified: u64,
+	/// User and group names, or ids where the headset has no name for them.
+	pub owner: String,
+	pub group: String,
 }
 
 /// `path` is `/sdcard` or inside it, with no `..` to climb out.
@@ -36,14 +39,16 @@ pub fn join(dir: &str, name: &str) -> String {
 	format!("{}/{name}", dir.trim_end_matches('/'))
 }
 
-/// `stat -L -c '%F/%s/%Y/%n'` lines.
+/// `stat -L -c '%F/%s/%Y/%U/%G/%n'` lines.
 fn parse_listing(text: &str) -> Vec<RemoteEntry> {
 	text.lines()
 		.filter_map(|line| {
-			let mut parts = line.splitn(4, '/');
+			let mut parts = line.splitn(6, '/');
 			let kind = parts.next()?;
 			let size = parts.next()?.parse().ok()?;
 			let modified = parts.next()?.parse().ok()?;
+			let owner = parts.next()?.trim().to_owned();
+			let group = parts.next()?.trim().to_owned();
 			let name = parts.next()?.rsplit('/').next()?;
 			if name.is_empty() {
 				return None;
@@ -53,6 +58,8 @@ fn parse_listing(text: &str) -> Vec<RemoteEntry> {
 				is_dir: kind == "directory",
 				size,
 				modified,
+				owner,
+				group,
 			})
 		})
 		.collect()
@@ -65,7 +72,7 @@ impl Device {
 		// -H: /sdcard itself is a symlink. -L: show linked folders as folders.
 		let out = self
 			.shell(&format!(
-				"find -H {quoted} -mindepth 1 -maxdepth 1 -exec stat -L -c '%F/%s/%Y/%n' {{}} +"
+				"find -H {quoted} -mindepth 1 -maxdepth 1 -exec stat -L -c '%F/%s/%Y/%U/%G/%n' {{}} +"
 			))
 			.await?;
 		let mut entries = parse_listing(&out.stdout);
@@ -240,9 +247,9 @@ mod tests {
 
 	#[test]
 	fn parses_stat_lines() {
-		let text = "directory/3452/1700000000//sdcard/Oculus\n\
-			regular file/1024/1700000100//sdcard/a b.txt\n\
-			regular empty file/0/1700000200//sdcard/empty\n\
+		let text = "directory/3452/1700000000/root/everybody//sdcard/Oculus\n\
+			regular file/1024/1700000100/u0_a123/media_rw//sdcard/a b.txt\n\
+			regular empty file/0/1700000200/10123/1078//sdcard/empty\n\
 			garbage\n";
 		assert_eq!(
 			parse_listing(text),
@@ -252,18 +259,24 @@ mod tests {
 					is_dir: true,
 					size: 3452,
 					modified: 1_700_000_000,
+					owner: "root".into(),
+					group: "everybody".into(),
 				},
 				RemoteEntry {
 					name: "a b.txt".into(),
 					is_dir: false,
 					size: 1024,
 					modified: 1_700_000_100,
+					owner: "u0_a123".into(),
+					group: "media_rw".into(),
 				},
 				RemoteEntry {
 					name: "empty".into(),
 					is_dir: false,
 					size: 0,
 					modified: 1_700_000_200,
+					owner: "10123".into(),
+					group: "1078".into(),
 				},
 			]
 		);

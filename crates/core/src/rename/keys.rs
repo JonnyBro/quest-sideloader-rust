@@ -34,13 +34,22 @@ const CERT_BEGIN: &str = "-----BEGIN CERTIFICATE-----";
 const HEADER: &str = "Quest Sideloader signing key for ";
 const CERT_END: &str = "-----END CERTIFICATE-----";
 
+/// X.520 limit for a common name.
+pub const MAX_KEY_NAME: usize = 64;
+
+/// Why `name` can't be a key's common name; an empty one means the package.
+pub fn check_key_name(name: &str) -> Option<String> {
+	(name.trim().chars().count() > MAX_KEY_NAME)
+		.then(|| t!("ren.key_name_long", max = MAX_KEY_NAME).into_owned())
+}
+
 impl SigningKey {
-	/// Takes a second or two.
-	pub fn generate(package: &str) -> Result<Self, KeyError> {
-		Self::with_key(PrivateKey::generate(), package)
+	/// Takes a second or two. `common_name` goes into the certificate's `CN`.
+	pub fn generate(common_name: &str) -> Result<Self, KeyError> {
+		Self::with_key(PrivateKey::generate(), common_name)
 	}
 
-	fn with_key(key: PrivateKey, package: &str) -> Result<Self, KeyError> {
+	fn with_key(key: PrivateKey, common_name: &str) -> Result<Self, KeyError> {
 		let public_key = key
 			.to_public_key()
 			.to_public_key_der()
@@ -51,7 +60,7 @@ impl SigningKey {
 		serial[0] &= 0x7f;
 		let name = der::seq(&[&der::set(&[&der::seq(&[
 			&der::oid(der::COMMON_NAME),
-			&der::tlv(der::UTF8_STRING, package.as_bytes()),
+			&der::tlv(der::UTF8_STRING, common_name.as_bytes()),
 		])])]);
 		let validity = der::seq(&[
 			&not_before(),
@@ -262,11 +271,23 @@ impl KeyStore {
 		}
 	}
 
-	pub fn load_or_create(&self, package: &str) -> Result<SigningKey, KeyError> {
+	/// `name` is used only for a new key; without one the package is the name.
+	pub fn load_or_create(
+		&self,
+		package: &str,
+		name: Option<&str>,
+	) -> Result<SigningKey, KeyError> {
 		if let Some(key) = self.load(package)? {
 			return Ok(key);
 		}
-		let key = SigningKey::generate(package)?;
+		let name = name
+			.map(str::trim)
+			.filter(|n| !n.is_empty())
+			.unwrap_or(package);
+		if let Some(problem) = check_key_name(name) {
+			return Err(KeyError::Bad(problem));
+		}
+		let key = SigningKey::generate(name)?;
 		self.save(package, &key)?;
 		Ok(key)
 	}
@@ -360,7 +381,7 @@ pub(crate) mod tests {
 		assert_eq!(store.import(&file).unwrap(), "com.a.copy");
 		assert!(store.has("com.a.copy"));
 		assert_eq!(store.packages(), ["com.a.copy"]);
-		let loaded = store.load_or_create("com.a.copy").unwrap();
+		let loaded = store.load_or_create("com.a.copy", Some("ignored")).unwrap();
 		assert_eq!(loaded.certificate(), test_key().certificate());
 		store
 			.export("com.a.copy", &dir.path().join("out.pem"))
