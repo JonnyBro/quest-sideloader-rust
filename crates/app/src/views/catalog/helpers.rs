@@ -11,7 +11,10 @@ pub(super) fn sort_rows(
 	descending: bool,
 	rank: impl Fn(usize) -> u8,
 ) {
-	let by_name = |a: usize, b: usize| names[a].cmp(&names[b]);
+	// The mirror marks entries to show first with a leading "_"; by bytes they'd
+	// land between digits and letters.
+	let key = |i: usize| (!names[i].starts_with('_'), &names[i]);
+	let by_name = |a: usize, b: usize| key(a).cmp(&key(b));
 	rows.sort_by(|&a, &b| {
 		let (ga, gb) = (&games[a], &games[b]);
 		let primary = match sort {
@@ -247,6 +250,20 @@ mod tests {
 		};
 		let none = |_| 2;
 		assert_eq!(order(Sort::Name, false, &none), [2, 1, 0]);
+		let mut marked = games.clone();
+		marked[0].name = "_Beta".into();
+		let marked_names: Vec<String> = marked.iter().map(|g| g.name.to_lowercase()).collect();
+		let mut rows = vec![0, 1, 2];
+		sort_rows(
+			&mut rows,
+			&marked,
+			&marked_names,
+			&ranks,
+			Sort::Name,
+			false,
+			none,
+		);
+		assert_eq!(rows, [0, 2, 1], "a leading _ goes first");
 		assert_eq!(order(Sort::Name, true, &none), [0, 2, 1]);
 		assert_eq!(order(Sort::Package, false, &none), [1, 2, 0]);
 		assert_eq!(order(Sort::Version, true, &none), [2, 0, 1]);

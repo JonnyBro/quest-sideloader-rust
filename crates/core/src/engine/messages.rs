@@ -134,6 +134,11 @@ pub enum Command {
 		what: crate::adb::Blockable,
 		blocked: bool,
 	},
+	/// The headset must be in sideload mode.
+	InstallFirmware {
+		serial: String,
+		path: PathBuf,
+	},
 	SetProximity {
 		serial: String,
 		enabled: bool,

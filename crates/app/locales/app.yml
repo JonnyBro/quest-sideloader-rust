@@ -71,6 +71,14 @@ hs.system:
   en: "System"
   ru: "Системные"
   uk: "Системні"
+hs.disabled:
+  en: "Disabled"
+  ru: "Отключенные"
+  uk: "Вимкнені"
+hs.disabled_tag:
+  en: "Disabled"
+  ru: "Отключено"
+  uk: "Вимкнено"
 hs.install_folder:
   en: "Install folder..."
   ru: "Установить папку..."
@@ -1735,6 +1743,10 @@ tasks.kind_push_files:
   en: "files to the headset"
   ru: "файлы на шлем"
   uk: "файли на шолом"
+tasks.kind_firmware:
+  en: "Firmware update"
+  ru: "Обновление прошивки"
+  uk: "Оновлення прошивки"
 tasks.kind_paste_files:
   en: "files on the headset"
   ru: "файлы на шлеме"
@@ -2035,6 +2047,38 @@ dev.hint_other:
   en: "The device is in an unsupported state."
   ru: "Устройство в неподдерживаемом состоянии."
   uk: "Пристрій у непідтримуваному стані."
+dev.state_sideload:
+  en: "waiting for an update"
+  ru: "ждёт обновление"
+  uk: "чекає оновлення"
+dev.state_recovery:
+  en: "recovery"
+  ru: "recovery"
+  uk: "recovery"
+dev.hint_sideload:
+  en: "The headset is in Sideload update mode and waits for a firmware file."
+  ru: "Шлем в режиме Sideload update и ждёт файл прошивки."
+  uk: "Шолом у режимі Sideload update і чекає файл прошивки."
+dev.hint_recovery:
+  en: "The headset is in recovery. To install a firmware update, pick Sideload update in its menu."
+  ru: "Шлем в режиме recovery. Чтобы установить обновление прошивки, выберите в его меню Sideload update."
+  uk: "Шолом у режимі recovery. Щоб встановити оновлення прошивки, виберіть у його меню Sideload update."
+fw.ui_title:
+  en: "The headset is waiting for a firmware update"
+  ru: "Шлем ждёт обновление прошивки"
+  uk: "Шолом чекає оновлення прошивки"
+fw.ui_text:
+  en: "Pick the update zip for this headset model. The headset checks Meta's signature and the version itself, so it won't take another model's firmware or an older one. This works over a USB cable only."
+  ru: "Выберите zip с обновлением для этой модели шлема. Шлем сам проверяет подпись Meta и версию, поэтому прошивку от другой модели или более старую он не примет. Работает только по кабелю USB."
+  uk: "Виберіть zip з оновленням для цієї моделі шолома. Шолом сам перевіряє підпис Meta і версію, тому прошивку від іншої моделі або старішу він не прийме. Працює лише через кабель USB."
+fw.pick:
+  en: "Choose update file..."
+  ru: "Выбрать файл обновления..."
+  uk: "Вибрати файл оновлення..."
+fw.cancelled:
+  en: "Cancelled"
+  ru: "Отменено"
+  uk: "Скасовано"
 dev.battery:
   en: "Battery"
   ru: "Батарея"

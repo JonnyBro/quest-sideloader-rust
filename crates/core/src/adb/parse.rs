@@ -7,6 +7,9 @@ pub enum DeviceState {
 	Connecting,
 	/// Linux without udev rules for the device.
 	NoPermissions,
+	/// Waiting for a firmware update, after "Sideload update" in the bootloader menu.
+	Sideload,
+	Recovery,
 	Other(String),
 }
 
@@ -18,6 +21,8 @@ impl DeviceState {
 			"unauthorized" => Self::Unauthorized,
 			"authorizing" => Self::Authorizing,
 			"connecting" => Self::Connecting,
+			"sideload" => Self::Sideload,
+			"recovery" => Self::Recovery,
 			other => Self::Other(other.to_owned()),
 		}
 	}
@@ -135,6 +140,8 @@ pub struct Package {
 	pub apk: Option<String>,
 	/// Unix seconds of the last install or update.
 	pub installed: Option<u64>,
+	/// Switched off with `pm disable-user`: installed but can't run.
+	pub disabled: bool,
 }
 
 /// Parses `pm list packages --show-versioncode`: `package:com.foo versionCode:123`,
@@ -158,6 +165,7 @@ pub fn parse_packages(text: &str) -> Vec<Package> {
 				version_code,
 				apk,
 				installed: None,
+				disabled: false,
 			})
 		})
 		.collect();
@@ -261,18 +269,21 @@ mod tests {
 					version_code: Some(7),
 					apk: None,
 					installed: None,
+					disabled: false,
 				},
 				Package {
 					name: "com.b.game".into(),
 					version_code: Some(42),
 					apk: None,
 					installed: None,
+					disabled: false,
 				},
 				Package {
 					name: "com.C.nover".into(),
 					version_code: None,
 					apk: None,
 					installed: None,
+					disabled: false,
 				},
 			]
 		);

@@ -158,6 +158,13 @@ impl Device {
 			.filter_map(|p| p.apk.as_deref())
 			.map(|p| shell_words::quote(p).into_owned())
 			.collect();
+		if let Ok(out) = self.shell("pm list packages -3 -d").await {
+			for disabled in parse_packages(&out.stdout) {
+				if let Some(p) = packages.iter_mut().find(|p| p.name == disabled.name) {
+					p.disabled = true;
+				}
+			}
+		}
 		if !paths.is_empty()
 			&& let Ok(out) = self
 				.shell(&format!("stat -c '%Y %n' {}", paths.join(" ")))

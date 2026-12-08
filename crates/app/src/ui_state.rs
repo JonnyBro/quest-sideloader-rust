@@ -66,6 +66,7 @@ pub struct HeadsetPrefs {
 	pub sort: crate::views::headset::Sort,
 	pub descending: bool,
 	pub show_system: bool,
+	pub show_disabled: bool,
 }
 
 impl UiState {

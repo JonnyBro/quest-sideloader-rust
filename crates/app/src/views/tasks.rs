@@ -276,15 +276,18 @@ impl TasksView {
 							.on_click(move_by(1)),
 					);
 			}
-			buttons = buttons.child(
-				Button::new(("cancel", ix))
-					.label(t!("common.cancel"))
-					.outline()
-					.xsmall()
-					.on_click(
-						cx.listener(move |this, _, _, _| this.engine.send(Command::CancelTask(id))),
-					),
-			);
+			// A firmware update can't be stopped once the headset is writing it.
+			if task.kind != TaskKind::Firmware {
+				buttons = buttons.child(
+					Button::new(("cancel", ix))
+						.label(t!("common.cancel"))
+						.outline()
+						.xsmall()
+						.on_click(cx.listener(move |this, _, _, _| {
+							this.engine.send(Command::CancelTask(id))
+						})),
+				);
+			}
 		}
 
 		let warnings_open = self.open_warnings.contains(&id);
@@ -368,6 +371,7 @@ fn task_kind(task: &TaskSnapshot) -> String {
 		(TaskKind::PullFiles, _) => t!("tasks.kind_pull_files"),
 		(TaskKind::PushFiles, _) => t!("tasks.kind_push_files"),
 		(TaskKind::PasteFiles, _) => t!("tasks.kind_paste_files"),
+		(TaskKind::Firmware, _) => t!("tasks.kind_firmware"),
 		(TaskKind::SaveApp, _) => t!("tasks.kind_save_app"),
 		(TaskKind::AppUpdate, _) => t!("tasks.kind_app_update"),
 	}

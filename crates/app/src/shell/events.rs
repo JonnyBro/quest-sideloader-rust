@@ -84,12 +84,24 @@ impl Shell {
 						.any(|d| d.serial == serial && d.state == DeviceState::Online)
 				};
 				if !self.selected.as_deref().is_some_and(online) {
-					let first = self
+					// The same headset over its other connection first, then any;
+					// USB before Wi-Fi.
+					let same = self
+						.selected
+						.as_deref()
+						.map(|s| headset_id(&self.infos, s).to_owned());
+					let mut candidates: Vec<&DeviceEntry> = self
 						.devices
 						.iter()
-						.find(|d| d.state == DeviceState::Online)
+						.filter(|d| d.state == DeviceState::Online)
+						.collect();
+					candidates.sort_by_key(|d| d.is_wireless());
+					let next = candidates
+						.iter()
+						.find(|d| same.as_deref() == Some(headset_id(&self.infos, &d.serial)))
+						.or_else(|| candidates.first())
 						.map(|d| d.serial.clone());
-					self.select(first, cx);
+					self.select(next, cx);
 				}
 				self.update_installed(cx);
 			}
@@ -227,6 +239,11 @@ impl Shell {
 			.update(cx, |d, cx| d.on_task(for_downloads, cx));
 		let for_panel = task.clone();
 		self.tasks_view.update(cx, |t, cx| t.on_task(for_panel, cx));
+		if task.kind == TaskKind::Firmware {
+			let for_devices = task.clone();
+			self.devices_view
+				.update(cx, |d, cx| d.on_firmware_task(for_devices, cx));
+		}
 		if task.kind == TaskKind::Rename {
 			let for_rename = task.clone();
 			self.rename.update(cx, |r, cx| r.on_task(for_rename, cx));

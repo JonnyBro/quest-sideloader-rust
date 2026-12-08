@@ -27,6 +27,20 @@ impl HeadsetView {
 						cx.notify();
 					})),
 			)
+			.child(
+				Switch::new("show-disabled")
+					.small()
+					.checked(self.show_disabled)
+					.label(if self.show_disabled || self.hidden_disabled == 0 {
+						t!("hs.disabled").into_owned()
+					} else {
+						format!("{} ({})", t!("hs.disabled"), self.hidden_disabled)
+					})
+					.on_click(cx.listener(|this, checked: &bool, _, cx| {
+						this.show_disabled = *checked;
+						cx.notify();
+					})),
+			)
 			.child(div().flex_1())
 			.child(
 				Button::new("install-folder")
@@ -144,6 +158,10 @@ impl HeadsetView {
 						.into_any_element(),
 				};
 				let tag = match (row.app.version_code, row.latest) {
+					_ if row.disabled => Some(
+						soft_tag(theme.muted_foreground, t!("hs.disabled_tag").into_owned())
+							.into_any_element(),
+					),
 					_ if self.copies.contains(&row.app.package) => {
 						Some(soft_tag(theme.info, t!("hs.copy").into_owned()).into_any_element())
 					}

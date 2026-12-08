@@ -35,6 +35,8 @@ pub enum TaskKind {
 	PullFiles,
 	PushFiles,
 	PasteFiles,
+	/// A firmware update sent to a headset in sideload mode.
+	Firmware,
 }
 
 /// The headset has the app signed with another key, so it must be
