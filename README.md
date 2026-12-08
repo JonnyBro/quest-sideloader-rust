@@ -63,13 +63,6 @@ builds can't use it.
 - Windows: Meta's Quest ADB driver. The release has an installer (no admin
   rights needed; uninstalling asks whether to delete the settings and data)
   and a portable zip. Neither is signed, so SmartScreen may warn on the first start.
-- macOS: the release is a universal `Quest Sideloader.app` for Apple Silicon
-  and Intel, macOS 10.15 or newer. It has no Developer ID signature, so the
-  first launch is blocked: open it from System Settings, Privacy & Security,
-  Open Anyway, or run
-  `xattr -dr com.apple.quarantine "/Applications/Quest Sideloader.app"`.
-  adb and rclone from Homebrew are found even though apps started from
-  Finder don't see Homebrew on `PATH`.
 - Linux: Wayland or X11, Vulkan or OpenGL, `xdg-desktop-portal` and udev rules
   for the headset (for example `android-udev`). Settings, Downloads,
   Application menu adds the app with its icon to the application menu.
@@ -86,8 +79,6 @@ You need Rust 1.95+ and a C compiler. Also:
 - Linux: `clang`, [mold](https://github.com/rui314/mold) (used by
   `.cargo/config.toml`) and the dev packages for Wayland, xcb, xkbcommon,
   fontconfig and Vulkan.
-- macOS: full Xcode for the `metal` shader compiler; Xcode 26 gets it with
-  `xcodebuild -downloadComponent MetalToolchain`.
 - Windows: the MSVC build tools. Release builds have to run on Windows, since
   gpui compiles its DirectX shaders there; cross-builds with cargo-xwin fail.
 

@@ -35,9 +35,6 @@ jobs:
           - name: linux-x86_64
             os: ubuntu-22.04
             targets: x86_64-unknown-linux-gnu
-          - name: macos-universal
-            os: macos-latest
-            targets: aarch64-apple-darwin x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -81,10 +78,6 @@ jobs:
       - uses: rui314/setup-mold@v1
         if: runner.os == 'Linux'
 
-      - name: Install Metal toolchain
-        if: runner.os == 'macOS'
-        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
-
       - uses: Swatinem/rust-cache@v2
         id: cache
         with:
@@ -124,19 +117,6 @@ jobs:
               cp crates/app/assets/app-icon/quest-sideloader.desktop \
                 crates/app/assets/app-icon/quest-sideloader.png "dist/$name/"
               tar -C dist -czf "dist/$name.tar.gz" "$name"
-              ;;
-            macos-*)
-              app="dist/$name/Quest Sideloader.app/Contents"
-              mkdir -p "$app/MacOS" "$app/Resources"
-              lipo -create -output "$app/MacOS/quest-sideloader" \
-                target/aarch64-apple-darwin/release/quest-sideloader \
-                target/x86_64-apple-darwin/release/quest-sideloader
-              cp crates/app/assets/app-icon/quest-sideloader.icns "$app/Resources/"
-              sed "s/@VERSION@/${GITHUB_REF_NAME#v}/g" crates/app/macos/Info.plist > "$app/Info.plist"
-              # Ad-hoc signature: there is no Developer ID, but Apple Silicon
-              # refuses to run a bundle whose signature doesn't match its contents.
-              codesign --force --sign - "dist/$name/Quest Sideloader.app"
-              (cd dist && ditto -c -k --keepParent "$name" "$name.zip")
               ;;
           esac
 
