@@ -231,6 +231,10 @@ files.push_hint:
   en: "Copies files into the open folder. You can also drag them onto this list."
   ru: "Копирует файлы в открытую папку. Их можно и просто перетащить на этот список."
   uk: "Копіює файли у відкриту теку. Їх можна й просто перетягнути на цей список."
+files.col_mode:
+  en: "Permissions"
+  ru: "Права"
+  uk: "Права"
 files.col_owner:
   en: "Owner"
   ru: "Владелец"
