@@ -90,6 +90,7 @@ struct Row {
 	latest: Option<u64>,
 	/// Unix seconds of the last install or update.
 	installed: Option<u64>,
+	disabled: bool,
 }
 
 pub enum HeadsetEvent {
@@ -111,8 +112,10 @@ pub struct HeadsetView {
 	sort: Sort,
 	descending: bool,
 	show_system: bool,
+	show_disabled: bool,
 	rows: Vec<Row>,
 	hidden: usize,
+	hidden_disabled: usize,
 	copies: HashSet<String>,
 	held: HashSet<String>,
 	/// Which app columns fit: package, version, size, badge.
@@ -151,8 +154,10 @@ impl HeadsetView {
 			sort: Sort::Name,
 			descending: false,
 			show_system: false,
+			show_disabled: false,
 			rows: Vec::new(),
 			hidden: 0,
+			hidden_disabled: 0,
 			copies: HashSet::new(),
 			held: HashSet::new(),
 			app_cols: [true; 4],
@@ -168,6 +173,7 @@ impl HeadsetView {
 		self.sort = prefs.sort;
 		self.descending = prefs.descending;
 		self.show_system = prefs.show_system;
+		self.show_disabled = prefs.show_disabled;
 	}
 
 	pub fn prefs(&self) -> HeadsetPrefs {
@@ -175,6 +181,7 @@ impl HeadsetView {
 			sort: self.sort,
 			descending: self.descending,
 			show_system: self.show_system,
+			show_disabled: self.show_disabled,
 		}
 	}
 
@@ -317,6 +324,7 @@ impl HeadsetView {
 	fn rebuild_rows(&mut self, cx: &App) {
 		self.rows.clear();
 		self.hidden = 0;
+		self.hidden_disabled = 0;
 		let Some(info) = &self.info else { return };
 		let needle = self.filter.read(cx).value().trim().to_lowercase();
 		let usage = match &self.details {
@@ -326,6 +334,10 @@ impl HeadsetView {
 		for package in &info.packages {
 			if !self.show_system && is_system(&package.name) {
 				self.hidden += 1;
+				continue;
+			}
+			if !self.show_disabled && package.disabled {
+				self.hidden_disabled += 1;
 				continue;
 			}
 			let name = self
@@ -352,6 +364,7 @@ impl HeadsetView {
 						.max()
 				}),
 				installed: package.installed,
+				disabled: package.disabled,
 				app: AppInfo {
 					package: package.name.clone(),
 					name,

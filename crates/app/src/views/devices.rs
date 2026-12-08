@@ -11,7 +11,9 @@ use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, Theme, h_flex
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use quest_sideloader_core::adb::{DeviceEntry, DeviceInfo, DeviceState};
-use quest_sideloader_core::{AdbStatus, Command, Engine, format_bytes, platform_tools};
+use quest_sideloader_core::{
+	AdbStatus, Command, Engine, TaskSnapshot, TaskState, format_bytes, platform_tools,
+};
 
 use crate::icons::AppIcon;
 use crate::theme::Mono;
@@ -29,6 +31,8 @@ pub struct DevicesView {
 	devices: Vec<DeviceEntry>,
 	infos: HashMap<String, DeviceInfo>,
 	selected: Option<String>,
+	/// The latest firmware update task.
+	firmware: Option<TaskSnapshot>,
 	address: Entity<InputState>,
 	_address_events: Subscription,
 }
@@ -58,6 +62,7 @@ impl DevicesView {
 			devices: Vec::new(),
 			infos: HashMap::new(),
 			selected: None,
+			firmware: None,
 			address,
 			_address_events: events,
 		}
@@ -112,6 +117,86 @@ impl DevicesView {
 			)
 	}
 
+	pub fn on_firmware_task(&mut self, task: TaskSnapshot, cx: &mut Context<Self>) {
+		self.firmware = Some(task);
+		cx.notify();
+	}
+
+	fn pick_firmware(&mut self, serial: String, window: &mut Window, cx: &mut Context<Self>) {
+		let paths = cx.prompt_for_paths(PathPromptOptions {
+			files: true,
+			directories: false,
+			multiple: false,
+			prompt: None,
+		});
+		cx.spawn_in(window, async move |this, cx| {
+			if let Ok(Ok(Some(mut paths))) = paths.await
+				&& let Some(path) = paths.pop()
+			{
+				let _ = this.update(cx, |this, _| {
+					this.engine.send(Command::InstallFirmware { serial, path });
+				});
+			}
+		})
+		.detach();
+	}
+
+	fn firmware_body(&self, serial: &str, cx: &mut Context<Self>) -> Div {
+		let theme = cx.theme().clone();
+		let task = self
+			.firmware
+			.as_ref()
+			.filter(|t| t.serial.as_deref() == Some(serial));
+		let running = task.is_some_and(|t| !t.state.is_finished());
+		let status = task.map(|task| {
+			let text = |text: String, color: Hsla| div().text_color(color).child(text);
+			match &task.state {
+				TaskState::Done => text(task.stage.clone(), theme.success).into_any_element(),
+				TaskState::Failed(e) => text(e.clone(), theme.danger).into_any_element(),
+				TaskState::Cancelled => {
+					text(t!("fw.cancelled").into(), theme.muted_foreground).into_any_element()
+				}
+				_ => v_flex()
+					.gap_2()
+					.child(text(task.stage.clone(), theme.muted_foreground))
+					.child(match task.progress {
+						Some(p) => h_flex()
+							.gap_2()
+							.child(
+								Progress::new("firmware-progress")
+									.value(p * 100.)
+									.w(px(300.)),
+							)
+							.child(div().text_sm().mono(cx).child(format!("{:.0}%", p * 100.)))
+							.into_any_element(),
+						None => Spinner::new().small().into_any_element(),
+					})
+					.into_any_element(),
+			}
+		});
+		let serial = serial.to_owned();
+		v_flex()
+			.gap_3()
+			.child(div().text_xl().child(t!("fw.ui_title").into_owned()))
+			.child(
+				div()
+					.text_color(theme.muted_foreground)
+					.child(t!("fw.ui_text").into_owned()),
+			)
+			.children(status)
+			.child(
+				h_flex().child(
+					Button::new("pick-firmware")
+						.label(t!("fw.pick"))
+						.primary()
+						.disabled(running)
+						.on_click(cx.listener(move |this, _, window, cx| {
+							this.pick_firmware(serial.clone(), window, cx)
+						})),
+				),
+			)
+	}
+
 	/// The Headset tab shows this too.
 	pub fn help(&self, cx: &mut Context<Self>) -> AnyElement {
 		let theme = cx.theme().clone();
@@ -130,6 +215,12 @@ impl DevicesView {
 							.on_click(cx.listener(|_, _, _, cx| cx.emit(DevicesEvent::SetUpAdb))),
 					),
 				)
+		} else if let Some(device) = self
+			.devices
+			.iter()
+			.find(|d| d.state == DeviceState::Sideload)
+		{
+			self.firmware_body(&device.serial, cx)
 		} else if let Some(device) = self.devices.first() {
 			let unauthorized = device.state == DeviceState::Unauthorized;
 			v_flex()
@@ -220,19 +311,11 @@ impl DevicesView {
 			.into_any_element()
 	}
 
-	/// A headset on USB and Wi-Fi is listed twice; the hardware serial shows
-	/// it's one device. USB comes first in each group.
+	/// USB comes first in each group.
 	fn groups(&self) -> Vec<Vec<&DeviceEntry>> {
-		let key = |d: &DeviceEntry| {
-			self.infos
-				.get(&d.serial)
-				.map(|i| i.serial.trim().to_owned())
-				.filter(|s| !s.is_empty())
-				.unwrap_or_else(|| d.serial.clone())
-		};
-		let mut groups: Vec<(String, Vec<&DeviceEntry>)> = Vec::new();
+		let mut groups: Vec<(&str, Vec<&DeviceEntry>)> = Vec::new();
 		for device in &self.devices {
-			let k = key(device);
+			let k = headset_id(&self.infos, &device.serial);
 			match groups.iter_mut().find(|(g, _)| *g == k) {
 				Some((_, entries)) => entries.push(device),
 				None => groups.push((k, vec![device])),
@@ -260,17 +343,14 @@ impl DevicesView {
 		let any_online = group.iter().any(online);
 		let dot = match primary.state {
 			DeviceState::Online => theme.success,
-			DeviceState::Unauthorized | DeviceState::Authorizing | DeviceState::Connecting => {
-				theme.warning
-			}
+			DeviceState::Unauthorized
+			| DeviceState::Authorizing
+			| DeviceState::Connecting
+			| DeviceState::Sideload
+			| DeviceState::Recovery => theme.warning,
 			_ => theme.danger,
 		};
-		let hardware_serial = self
-			.infos
-			.get(&primary.serial)
-			.map(|i| i.serial.trim().to_owned())
-			.filter(|s| !s.is_empty())
-			.unwrap_or_else(|| primary.serial.clone());
+		let hardware_serial = headset_id(&self.infos, &primary.serial).to_owned();
 
 		let refresh = (primary.state == DeviceState::Online).then(|| {
 			let serial = primary.serial.clone();
@@ -475,6 +555,17 @@ fn info_grid(ix: usize, info: &DeviceInfo, theme: &Theme, cx: &App) -> impl Into
 		.child(row(t!("dev.storage").into(), storage))
 }
 
+/// One headset on USB and Wi-Fi has two adb serials; its hardware serial,
+/// which is also the USB one, tells it's the same device. Without info read
+/// yet (a headset that isn't online), the adb serial is all there is.
+pub fn headset_id<'a>(infos: &'a HashMap<String, DeviceInfo>, serial: &'a str) -> &'a str {
+	infos
+		.get(serial)
+		.map(|i| i.serial.trim())
+		.filter(|s| !s.is_empty())
+		.unwrap_or(serial)
+}
+
 pub fn state_label(state: &DeviceState) -> String {
 	match state {
 		DeviceState::Online => t!("dev.state_online").into(),
@@ -483,6 +574,8 @@ pub fn state_label(state: &DeviceState) -> String {
 		DeviceState::Authorizing => t!("dev.state_authorizing").into(),
 		DeviceState::Connecting => t!("dev.state_connecting").into(),
 		DeviceState::NoPermissions => t!("dev.state_no_permissions").into(),
+		DeviceState::Sideload => t!("dev.state_sideload").into(),
+		DeviceState::Recovery => t!("dev.state_recovery").into(),
 		DeviceState::Other(s) => s.clone(),
 	}
 }
@@ -495,6 +588,8 @@ pub fn state_hint(state: &DeviceState) -> Option<String> {
 			DeviceState::Authorizing | DeviceState::Connecting => t!("dev.hint_waiting"),
 			DeviceState::Offline => t!("dev.hint_offline"),
 			DeviceState::NoPermissions => t!("dev.hint_no_permissions"),
+			DeviceState::Sideload => t!("dev.hint_sideload"),
+			DeviceState::Recovery => t!("dev.hint_recovery"),
 			DeviceState::Other(_) => t!("dev.hint_other"),
 		}
 		.into_owned(),

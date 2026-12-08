@@ -46,7 +46,7 @@ use crate::theme::Mono;
 use crate::ui_state::{SavedBounds, UiState};
 use crate::views::catalog::{CatalogView, Installed};
 use crate::views::console::ConsoleView;
-use crate::views::devices::{DevicesEvent, DevicesView};
+use crate::views::devices::{DevicesEvent, DevicesView, headset_id};
 use crate::views::downloads::{DownloadsEvent, DownloadsView};
 use crate::views::headset::{HeadsetEvent, HeadsetView};
 use crate::views::inspector::InspectorView;
@@ -678,6 +678,18 @@ impl Shell {
 		self.devices.iter().find(|d| &d.serial == serial)
 	}
 
+	/// The selected headset rebooted into sideload mode on USB; its Wi-Fi
+	/// entry can stay listed as online for a while.
+	fn waits_for_firmware(&self) -> bool {
+		let selected = self
+			.selected_device()
+			.map(|d| headset_id(&self.infos, &d.serial));
+		self.devices.iter().any(|d| {
+			d.state == DeviceState::Sideload
+				&& selected.is_none_or(|s| s == headset_id(&self.infos, &d.serial))
+		})
+	}
+
 	fn open_wifi_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		let dialog = WifiDialog::open(self.engine.clone(), self.device_serials(), window, cx);
 		self.wifi = Some(dialog.downgrade());
@@ -722,7 +734,7 @@ impl Render for Shell {
 	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		self.update_title(window);
 		let content = match self.tab {
-			Tab::Headset if self.selected_device().is_none() => {
+			Tab::Headset if self.selected_device().is_none() || self.waits_for_firmware() => {
 				self.devices_view.update(cx, |d, cx| d.help(cx))
 			}
 			Tab::Headset => self.headset.clone().into_any_element(),

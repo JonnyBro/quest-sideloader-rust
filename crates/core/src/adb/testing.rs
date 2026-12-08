@@ -204,6 +204,11 @@ async fn try_serve(s: &mut TcpStream, rec: &Shared) -> std::io::Result<()> {
 						return Ok(());
 					}
 				}
+				// Nothing is disabled on the fake headset.
+				if command.starts_with("pm list packages") && command.ends_with(" -d") {
+					s.write_all(&packet(3, &[0])).await?;
+					return Ok(());
+				}
 				if command.starts_with("pm list packages") {
 					let listing: String = rec
 						.lock()

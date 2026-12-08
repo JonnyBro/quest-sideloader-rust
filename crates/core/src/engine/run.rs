@@ -358,6 +358,12 @@ pub(super) async fn run(
 				);
 				state.tasks.insert(id, entry);
 			}
+			Command::InstallFirmware { serial, path } => {
+				let id = state.new_task_id();
+				let entry =
+					headset::spawn_firmware(id, state.adb.device(serial), path, state.sink.clone());
+				state.tasks.insert(id, entry);
+			}
 			Command::DeleteBackup(backup) => {
 				let sink = state.sink.clone();
 				tokio::task::spawn_blocking(move || match crate::saves::delete(&backup) {

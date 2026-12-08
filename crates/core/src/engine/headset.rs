@@ -67,6 +67,67 @@ fn byte_progress(tracker: &Tracker, total: u64) -> impl Fn(u64) + Send + Sync + 
 	}
 }
 
+pub(super) fn spawn_firmware(id: u64, device: Device, path: PathBuf, sink: EventSink) -> TaskEntry {
+	let name = path
+		.file_name()
+		.map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+	let tracker = tracker(
+		id,
+		TaskKind::Firmware,
+		&device,
+		t!("fw.title", file = name).into_owned(),
+		&sink,
+	);
+	let t = tracker.clone();
+	let handle = tokio::spawn(async move {
+		let result = async {
+			let size = check_update_zip(&path).await?;
+			t.stage(t!("fw.sending"));
+			let installing = std::sync::atomic::AtomicBool::new(false);
+			let served = |n: u64| {
+				if n <= size {
+					t.bytes(n, Some(size));
+				} else {
+					if !installing.swap(true, std::sync::atomic::Ordering::Relaxed) {
+						t.stage(t!("fw.installing"));
+					}
+					// The install may read only part of the file, so there's no total.
+					t.bytes(n - size, None);
+				}
+			};
+			device
+				.sideload_update(&path, &served)
+				.await
+				.map_err(|e| e.to_string())?;
+			Ok(t!("fw.done").into_owned())
+		}
+		.await;
+		match result {
+			Ok(stage) => t.finish(TaskState::Done, Some(stage), None),
+			Err(e) => {
+				tracing::error!("{e}");
+				t.finish(TaskState::Failed(e), None, None);
+			}
+		}
+	});
+	entry(handle, tracker)
+}
+
+/// A firmware update is a zip; anything else would only fail on the headset.
+async fn check_update_zip(path: &std::path::Path) -> Result<u64, String> {
+	use tokio::io::AsyncReadExt;
+	let mut file = tokio::fs::File::open(path)
+		.await
+		.map_err(|e| format!("{}: {e}", path.display()))?;
+	let mut magic = [0u8; 4];
+	let read = file.read(&mut magic).await.map_err(|e| e.to_string())?;
+	if read < 4 || magic != *b"PK\x03\x04" {
+		return Err(t!("fw.not_zip", file = path.display()).into_owned());
+	}
+	let size = file.metadata().await.map_err(|e| e.to_string())?.len();
+	Ok(size)
+}
+
 pub(super) struct AppRef {
 	pub package: String,
 	pub name: String,

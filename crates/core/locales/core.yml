@@ -435,6 +435,34 @@ eng.proximity_on:
   en: "Proximity sensor is on"
   ru: "Датчик приближения включен"
   uk: "Датчик наближення ввімкнено"
+fw.title:
+  en: "Firmware update %{file}"
+  ru: "Обновление прошивки %{file}"
+  uk: "Оновлення прошивки %{file}"
+fw.sending:
+  en: "Sending the update; the headset checks it as it reads"
+  ru: "Передача обновления, шлем проверяет его по ходу чтения"
+  uk: "Передавання оновлення, шолом перевіряє його під час читання"
+fw.installing:
+  en: "The headset is installing the update; keep the cable connected"
+  ru: "Шлем устанавливает обновление, не отключайте кабель"
+  uk: "Шолом встановлює оновлення, не від'єднуйте кабель"
+fw.done:
+  en: "Update installed. If the headset doesn't restart by itself, pick Reboot in its menu"
+  ru: "Обновление установлено. Если шлем не перезагрузится сам, выберите Reboot в его меню"
+  uk: "Оновлення встановлено. Якщо шолом не перезавантажиться сам, виберіть Reboot у його меню"
+fw.not_zip:
+  en: "%{file} isn't a zip file, so it can't be a firmware update"
+  ru: "%{file} не zip-файл, значит это не обновление прошивки"
+  uk: "%{file} не zip-файл, отже це не оновлення прошивки"
+err.ota_closed:
+  en: "the headset closed the connection before the update finished"
+  ru: "шлем закрыл соединение, не дождавшись конца обновления"
+  uk: "шолом закрив з'єднання, не дочекавшись кінця оновлення"
+err.ota_rejected:
+  en: "the headset rejected the update; the reason is on its screen (for example, another model or an older version)"
+  ru: "шлем отклонил обновление, причина на его экране (например, другая модель или более старая версия)"
+  uk: "шолом відхилив оновлення, причина на його екрані (наприклад, інша модель або старіша версія)"
 dev.connect_failed:
   en: "connect %{address}: %{error}"
   ru: "подключение к %{address}: %{error}"

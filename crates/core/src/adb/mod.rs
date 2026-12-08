@@ -5,6 +5,7 @@ mod actions;
 pub mod browse;
 mod device;
 mod error;
+mod firmware;
 mod parse;
 mod protocol;
 mod server;
