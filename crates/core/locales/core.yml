@@ -495,6 +495,10 @@ err.private_restore:
   en: "the app didn't accept its private data back: %{error}"
   ru: "приложение не приняло обратно свои приватные данные: %{error}"
   uk: "застосунок не прийняв назад свої приватні дані: %{error}"
+err.restore_incomplete:
+  en: "after restoring, some files are missing on the headset or have the wrong size (%{count}), for example %{file}"
+  ru: "после восстановления части файлов нет на шлеме или у них не тот размер (%{count}), например %{file}"
+  uk: "після відновлення частини файлів немає на шоломі або в них не той розмір (%{count}), наприклад %{file}"
 err.adb_not_found:
   en: "adb binary not found at %{path}"
   ru: "adb не найден: %{path}"

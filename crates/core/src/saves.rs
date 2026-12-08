@@ -1,12 +1,13 @@
 //! Backups of game saves: an app's `Android/data` folder copied to the
 //! computer, one folder per backup under `<data dir>/backups/<package>/`.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::adb::{AdbError, Device, Progress};
+use crate::adb::{AdbError, Device, LocalFile, Progress};
 
 const META_FILE: &str = "backup.json";
 const DATA_DIR: &str = "data";
@@ -27,6 +28,8 @@ pub enum SaveError {
 	NotInstalled(String),
 	#[error("{}", rust_i18n::t!("err.private_restore", error = .0))]
 	PrivateRestore(String),
+	#[error("{}", rust_i18n::t!("err.restore_incomplete", count = .count, file = .first))]
+	Incomplete { count: usize, first: String },
 	#[error(transparent)]
 	Adb(#[from] AdbError),
 }
@@ -91,21 +94,36 @@ pub fn delete(backup: &Backup) -> Result<(), SaveError> {
 
 /// Folders apps rebuild on their own; not worth backing up.
 const SKIPPED_TOP_DIRS: [&str; 2] = ["cache", "code_cache"];
-/// The same, anywhere in the tree. Unreal's shader cache is also only
-/// readable by the app itself.
-const SKIPPED_DIRS: [&str; 1] = ["VulkanProgramBinaryCache"];
+/// The same, anywhere in the tree, any case: GPU and shader caches. Unreal's
+/// shader cache is also only readable by the app itself.
+const SKIPPED_DIRS: [&str; 6] = [
+	"VulkanProgramBinaryCache",
+	"ProgramBinaryCache",
+	"GPUCache",
+	"shader_cache",
+	"DawnCache",
+	"DawnWebGPUCache",
+];
+/// Lowercase file names: Meta platform SDK marker and Vulkan pipeline cache.
+const SKIPPED_FILES: [&str; 2] = ["cachefile.txt", "vulkan_pso_cache.bin"];
 /// Unity unpacks its IL2CPP metadata here from the APK. A copy from another
 /// build of the game, restored over a newer one, can keep it from starting.
 const SKIPPED_SUBDIRS: [&str; 1] = ["files/il2cpp"];
 
 fn is_rebuilt(relative: &str) -> bool {
-	let Some((dirs, _)) = relative.rsplit_once('/') else {
+	let (dirs, name) = relative.rsplit_once('/').unwrap_or(("", relative));
+	if SKIPPED_FILES.contains(&name.to_ascii_lowercase().as_str()) {
+		return true;
+	}
+	if dirs.is_empty() {
 		return false;
-	};
+	}
 	dirs.split('/')
 		.next()
 		.is_some_and(|top| SKIPPED_TOP_DIRS.contains(&top))
-		|| dirs.split('/').any(|d| SKIPPED_DIRS.contains(&d))
+		|| dirs
+			.split('/')
+			.any(|d| SKIPPED_DIRS.iter().any(|s| d.eq_ignore_ascii_case(s)))
 		|| SKIPPED_SUBDIRS
 			.iter()
 			.any(|sub| dirs == *sub || dirs.starts_with(&format!("{sub}/")))
@@ -287,13 +305,19 @@ pub async fn restore(
 	if device.apk_path(package).await.is_err() {
 		return Err(SaveError::NotInstalled(package.to_owned()));
 	}
+	// A running game can write its old save over ours when it quits.
+	if let Err(e) = device.force_stop(package).await {
+		tracing::debug!(%package, "couldn't stop the app before restoring: {e}");
+	}
 	let old = backup.meta.package.as_str();
 	let shared = backup.dir.join(DATA_DIR);
 	if shared.is_dir() {
 		let staged = Staged::new(&shared, old, package)?;
-		device
-			.push(staged.path(), &device_data_dir(package), progress)
-			.await?;
+		let dest = device_data_dir(package);
+		device.push(staged.path(), &dest, progress).await?;
+		let files = crate::adb::list_files(staged.path()).map_err(io_err(staged.path()))?;
+		check_pushed(device, &dest, &files).await?;
+		apply_fixups(device, [old, package], &dest, &files).await;
 	}
 	let private = backup.dir.join(PRIVATE_DIR);
 	if private.is_dir() {
@@ -322,6 +346,105 @@ pub async fn restore(
 		}
 	}
 	Ok(())
+}
+
+async fn check_pushed(device: &Device, dest: &str, files: &[LocalFile]) -> Result<(), SaveError> {
+	let on_device: HashMap<String, u64> = device.list_files(dest).await?.into_iter().collect();
+	let missing: Vec<&str> = files
+		.iter()
+		.filter(|f| on_device.get(&format!("{dest}/{}", f.relative)) != Some(&f.size))
+		.map(|f| f.relative.as_str())
+		.collect();
+	match missing.first() {
+		None => Ok(()),
+		Some(first) => Err(SaveError::Incomplete {
+			count: missing.len(),
+			first: (*first).to_owned(),
+		}),
+	}
+}
+
+/// Games that need more than their folder copied back.
+enum Fixup {
+	/// The save is `<dir>/<random>/<file>`, and a reinstalled game makes a new
+	/// random folder, so the restored file goes into every folder there.
+	ProfileFolders {
+		dir: &'static str,
+		file: &'static str,
+	},
+}
+
+const FIXUPS: &[(&str, Fixup)] = &[(
+	"com.MightyCoconut.WalkaboutMiniGolf",
+	Fixup::ProfileFolders {
+		dir: "files/Profiles/Oculus",
+		file: "Profile_Default.data",
+	},
+)];
+
+/// `(from, to)` relative to the app's folder.
+fn profile_copies(
+	restored: &[LocalFile],
+	folders: &[String],
+	dir: &str,
+	file: &str,
+) -> Vec<(String, String)> {
+	let Some((source, from)) = restored.iter().find_map(|f| {
+		let folder = f.relative.strip_prefix(&format!("{dir}/"))?;
+		let folder = folder.strip_suffix(&format!("/{file}"))?;
+		(!folder.contains('/')).then(|| (folder, f.relative.clone()))
+	}) else {
+		return Vec::new();
+	};
+	folders
+		.iter()
+		.filter(|folder| folder.as_str() != source)
+		.map(|folder| (from.clone(), format!("{dir}/{folder}/{file}")))
+		.collect()
+}
+
+/// Best effort: a failure here is logged and the restore still counts.
+async fn apply_fixups(device: &Device, packages: [&str; 2], dest: &str, restored: &[LocalFile]) {
+	let q = |s: &str| shell_words::quote(s).into_owned();
+	for (package, fixup) in FIXUPS {
+		if !packages.contains(package) {
+			continue;
+		}
+		match fixup {
+			Fixup::ProfileFolders { dir, file } => {
+				let folders: Vec<String> = match device.list_dir(&format!("{dest}/{dir}")).await {
+					Ok(entries) => entries
+						.into_iter()
+						.filter(|e| e.is_dir)
+						.map(|e| e.name)
+						.collect(),
+					Err(e) => {
+						tracing::warn!(%package, "no profile folders to copy the save into: {e}");
+						continue;
+					}
+				};
+				for (from, to) in profile_copies(restored, &folders, dir, file) {
+					let (from, to) = (format!("{dest}/{from}"), format!("{dest}/{to}"));
+					match device
+						.shell(&format!("cp -f {} {}", q(&from), q(&to)))
+						.await
+					{
+						Ok(out) if out.success() => {
+							// A file cp creates belongs to shell, so the game can't open it otherwise.
+							let _ = device
+								.shell(&format!("chmod o+rw {} 2>/dev/null", q(&to)))
+								.await;
+							tracing::info!(%package, %to, "save copied into the profile folder");
+						}
+						Ok(out) => {
+							tracing::warn!(%package, %to, "couldn't copy the save: {}", out.stderr.trim());
+						}
+						Err(e) => tracing::warn!(%package, %to, "couldn't copy the save: {e}"),
+					}
+				}
+			}
+		}
+	}
 }
 
 /// Names that carry the package (Unity's `shared_prefs/<package>.v2.playerprefs.xml`)
@@ -408,6 +531,9 @@ mod tests {
 		assert!(is_rebuilt("files/il2cpp/Metadata/global-metadata.dat"));
 		assert!(is_rebuilt("files/il2cpp/unity.ver"));
 		assert!(is_rebuilt("files/x/VulkanProgramBinaryCache/pso.bin"));
+		assert!(is_rebuilt("files/UnityCache/gpucache/data_0"));
+		assert!(is_rebuilt("files/vulkan_pso_cache.bin"));
+		assert!(is_rebuilt("CacheFile.txt"));
 		assert!(!is_rebuilt("cache"));
 		assert!(!is_rebuilt("files/il2cpp.sav"));
 		assert!(!is_rebuilt("files/SaveData/il2cpp/slot1.sav"));
@@ -438,6 +564,41 @@ mod tests {
 		std::fs::remove_dir_all(data.join("files/il2cpp")).unwrap();
 		let plain = Staged::new(&data, "com.a.b", "com.a.b").unwrap();
 		assert_eq!(plain.path(), data);
+	}
+
+	#[test]
+	fn profile_folder_copies() {
+		let file = |relative: &str| LocalFile {
+			path: PathBuf::new(),
+			relative: relative.into(),
+			size: 1,
+		};
+		let restored = [
+			file("files/settings.json"),
+			file("files/Profiles/Oculus/111/Profile_Default.data"),
+		];
+		let folders = ["111".to_owned(), "222".to_owned()];
+		assert_eq!(
+			profile_copies(
+				&restored,
+				&folders,
+				"files/Profiles/Oculus",
+				"Profile_Default.data"
+			),
+			[(
+				"files/Profiles/Oculus/111/Profile_Default.data".to_owned(),
+				"files/Profiles/Oculus/222/Profile_Default.data".to_owned()
+			)]
+		);
+		assert!(
+			profile_copies(
+				&restored[..1],
+				&folders,
+				"files/Profiles/Oculus",
+				"Profile_Default.data"
+			)
+			.is_empty()
+		);
 	}
 
 	fn write_backup(root: &Path, package: &str, created: u64) {

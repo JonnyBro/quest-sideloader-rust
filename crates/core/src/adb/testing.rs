@@ -251,14 +251,16 @@ async fn try_serve(s: &mut TcpStream, rec: &Shared) -> std::io::Result<()> {
 						.next()
 						.unwrap_or_default()
 						.trim_matches('\'');
-					let listing: String = rec
-						.lock()
-						.unwrap()
-						.device_files
-						.iter()
-						.filter(|(path, _)| path.starts_with(&format!("{dir}/")))
-						.map(|(path, data)| format!("{} {path}\n", data.len()))
-						.collect();
+					// Pushed files count too, so a restore can be checked.
+					let listing: String = {
+						let rec = rec.lock().unwrap();
+						rec.device_files
+							.iter()
+							.chain(&rec.pushed)
+							.filter(|(path, _)| path.starts_with(&format!("{dir}/")))
+							.map(|(path, data)| format!("{} {path}\n", data.len()))
+							.collect()
+					};
 					s.write_all(&packet(1, listing.as_bytes())).await?;
 					s.write_all(&packet(3, &[u8::from(listing.is_empty())]))
 						.await?;
