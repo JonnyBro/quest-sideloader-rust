@@ -405,6 +405,38 @@ impl HeadsetView {
 
 		let has_wifi = details.is_some_and(|d| d.wifi_ip.is_some());
 		let mtp = details.and_then(|d| d.mtp);
+		let block_button = |what: Blockable| {
+			let blocked = details.and_then(|d| match what {
+				Blockable::OsUpdates => d.updates_blocked,
+				Blockable::Store => d.store_blocked,
+			});
+			let (block, unblock, hint) = match what {
+				Blockable::OsUpdates => (
+					t!("hs.updates_off"),
+					t!("hs.updates_on"),
+					t!("hs.updates_hint"),
+				),
+				Blockable::Store => (t!("hs.store_off"), t!("hs.store_on"), t!("hs.store_hint")),
+			};
+			Button::new(what.package())
+				.label(if blocked == Some(true) {
+					unblock
+				} else {
+					block
+				})
+				.outline()
+				.small()
+				.disabled(blocked.is_none())
+				.tooltip(hint)
+				.on_click(cx.listener(move |this, _, _, _| {
+					let blocked = blocked != Some(true);
+					this.send(|serial| Command::SetBlocked {
+						serial,
+						what,
+						blocked,
+					});
+				}))
+		};
 		let tools = h_flex()
 			.gap_2()
 			.flex_wrap()
@@ -455,6 +487,9 @@ impl HeadsetView {
 					.is_some()
 					.then(|| self.mirror_menu()),
 			)
+			.child(block_button(Blockable::OsUpdates))
+			.child(block_button(Blockable::Store))
+			.child(self.proximity_menu())
 			.child(self.app_safety_menu())
 			.child(self.reboot_menu());
 
@@ -464,6 +499,8 @@ impl HeadsetView {
 				Tweak::RefreshRate => d.refresh_rate.clone(),
 				Tweak::CpuLevel => d.cpu_level.clone(),
 				Tweak::GpuLevel => d.gpu_level.clone(),
+				Tweak::TextureSize => d.texture_size.clone(),
+				Tweak::Foveation => d.foveation.clone(),
 			}
 		};
 		let tweaks = h_flex().gap_4().flex_wrap().children(
@@ -471,6 +508,8 @@ impl HeadsetView {
 				(Tweak::RefreshRate, t!("hs.refresh_rate")),
 				(Tweak::CpuLevel, t!("hs.cpu_level")),
 				(Tweak::GpuLevel, t!("hs.gpu_level")),
+				(Tweak::TextureSize, t!("hs.texture_size")),
+				(Tweak::Foveation, t!("hs.foveation")),
 			]
 			.into_iter()
 			.map(|(tweak, label)| {
@@ -481,7 +520,19 @@ impl HeadsetView {
 							.text_color(theme.muted_foreground)
 							.child(label.into_owned()),
 					)
-					.child(self.tweak_menu(tweak, current(tweak)))
+					.child(
+						self.tweak_menu(
+							tweak,
+							current(tweak),
+							(tweak == Tweak::TextureSize)
+								.then(|| {
+									details
+										.and_then(|d| d.display.as_deref())
+										.and_then(eye_size)
+								})
+								.flatten(),
+						),
+					)
 			}),
 		);
 
@@ -539,6 +590,33 @@ impl HeadsetView {
 						Command::MirrorScreen {
 							serial: serial.clone(),
 							eye,
+						},
+					));
+				}
+				menu
+			})
+	}
+
+	pub(super) fn proximity_menu(&self) -> impl IntoElement {
+		let engine = self.engine.clone();
+		let serial = self.serial.clone().unwrap_or_default();
+		Button::new("proximity")
+			.label(t!("hs.proximity"))
+			.outline()
+			.small()
+			.dropdown_caret(true)
+			.tooltip(t!("hs.proximity_hint"))
+			.dropdown_menu(move |mut menu: PopupMenu, _, _| {
+				for (enabled, label) in [
+					(false, t!("hs.proximity_off")),
+					(true, t!("hs.proximity_on")),
+				] {
+					menu = menu.item(send_item(
+						&engine,
+						label.into_owned(),
+						Command::SetProximity {
+							serial: serial.clone(),
+							enabled,
 						},
 					));
 				}
@@ -640,35 +718,45 @@ impl HeadsetView {
 			})
 	}
 
-	pub(super) fn tweak_menu(&self, tweak: Tweak, current: Option<String>) -> impl IntoElement {
+	/// `native` is the headset's own size, marked in the list and added when missing.
+	pub(super) fn tweak_menu(
+		&self,
+		tweak: Tweak,
+		current: Option<String>,
+		native: Option<String>,
+	) -> impl IntoElement {
 		let engine = self.engine.clone();
 		let serial = self.serial.clone().unwrap_or_default();
 		let default = t!("hs.default").into_owned();
-		let shown = current
-			.clone()
-			.filter(|c| !c.is_empty())
-			.unwrap_or_else(|| default.clone());
+		let mut choices: Vec<String> = tweak.choices().iter().map(|c| (*c).to_owned()).collect();
+		if let Some(native) = &native
+			&& !choices.contains(native)
+		{
+			choices.push(native.clone());
+			choices[1..].sort_by_key(|c| c.split('x').next().and_then(|w| w.parse::<u32>().ok()));
+		}
+		let label = move |choice: &str| match choice {
+			"" => default.clone(),
+			c if native.as_deref() == Some(c) => t!("hs.texture_native", size = c).into_owned(),
+			c => c.to_owned(),
+		};
+		let shown = label(current.as_deref().unwrap_or(""));
 		Button::new(tweak.property())
 			.label(shown)
 			.outline()
 			.small()
 			.dropdown_caret(true)
 			.dropdown_menu(move |mut menu: PopupMenu, _, _| {
-				for choice in tweak.choices() {
-					let text = if choice.is_empty() {
-						default.clone()
-					} else {
-						(*choice).to_owned()
-					};
-					let checked = current.as_deref().unwrap_or("") == *choice;
+				for choice in &choices {
+					let checked = current.as_deref().unwrap_or("") == choice;
 					menu = menu.item(
 						send_item(
 							&engine,
-							text,
+							label(choice),
 							Command::SetTweak {
 								serial: serial.clone(),
 								tweak,
-								value: (*choice).to_owned(),
+								value: choice.clone(),
 							},
 						)
 						.checked(checked),
@@ -677,6 +765,13 @@ impl HeadsetView {
 				menu
 			})
 	}
+}
+
+/// One eye of the panel: `wm size` gives both side by side.
+fn eye_size(display: &str) -> Option<String> {
+	let (w, h) = display.split_once('x')?;
+	let (w, h) = (w.trim().parse::<u32>().ok()?, h.trim().parse::<u32>().ok()?);
+	(w > h).then(|| format!("{}x{h}", w / 2))
 }
 
 pub(super) fn signal_quality(rssi: i32) -> std::borrow::Cow<'static, str> {

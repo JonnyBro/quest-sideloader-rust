@@ -13,7 +13,7 @@ mod sync;
 pub(crate) mod testing;
 
 pub use actions::{
-	AppUsage, BatteryHealth, Controller, ControllerSide, DeviceDetails, Leftover, Power,
+	AppUsage, BatteryHealth, Blockable, Controller, ControllerSide, DeviceDetails, Leftover, Power,
 	PowerSource, RebootMode, SafetyCheck, Tweak, WifiLink,
 };
 pub use browse::RemoteEntry;

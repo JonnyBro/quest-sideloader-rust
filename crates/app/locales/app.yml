@@ -499,6 +499,18 @@ hs.gpu_level:
   en: "GPU level"
   ru: "Уровень GPU"
   uk: "Рівень GPU"
+hs.texture_size:
+  en: "Eye resolution"
+  ru: "Разрешение глаза"
+  uk: "Роздільність ока"
+hs.texture_native:
+  en: "%{size} (headset screen)"
+  ru: "%{size} (экран шлема)"
+  uk: "%{size} (екран шолома)"
+hs.foveation:
+  en: "Foveation"
+  ru: "Фовеация"
+  uk: "Фовеація"
 hs.default:
   en: "default"
   ru: "по умолчанию"
@@ -563,6 +575,46 @@ hs.mtp_hint:
   en: "Switches USB to MTP, so the headset's storage opens in the computer's file manager over the cable. adb keeps working; the USB connection resets for a moment."
   ru: "Переключает USB в режим MTP, чтобы хранилище шлема открылось в файловом менеджере компьютера по кабелю. adb продолжает работать; USB-соединение на секунду переподключится."
   uk: "Перемикає USB у режим MTP, щоб сховище шолома відкрилося у файловому менеджері комп'ютера через кабель. adb продовжує працювати; USB-з'єднання на секунду перепідключиться."
+hs.updates_off:
+  en: "Turn off OS updates"
+  ru: "Отключить обновления ОС"
+  uk: "Вимкнути оновлення ОС"
+hs.updates_on:
+  en: "Turn on OS updates"
+  ru: "Включить обновления ОС"
+  uk: "Увімкнути оновлення ОС"
+hs.updates_hint:
+  en: "Disables or enables com.oculus.updater, the app that downloads and installs headset firmware. Newer firmware may not allow disabling it."
+  ru: "Отключает или включает com.oculus.updater, приложение, которое скачивает и ставит прошивки шлема. Новые прошивки могут не дать его отключить."
+  uk: "Вимикає або вмикає com.oculus.updater, застосунок, який завантажує та встановлює прошивки шолома. Нові прошивки можуть не дати його вимкнути."
+hs.store_off:
+  en: "Turn off Store"
+  ru: "Отключить Store"
+  uk: "Вимкнути Store"
+hs.store_on:
+  en: "Turn on Store"
+  ru: "Включить Store"
+  uk: "Увімкнути Store"
+hs.store_hint:
+  en: "Disables or enables com.oculus.store. While it's off, the store doesn't open and doesn't update games."
+  ru: "Отключает или включает com.oculus.store. Пока он отключен, магазин не открывается и не обновляет игры."
+  uk: "Вимикає або вмикає com.oculus.store. Поки його вимкнено, магазин не відкривається і не оновлює ігри."
+hs.proximity:
+  en: "Proximity sensor"
+  ru: "Датчик приближения"
+  uk: "Датчик наближення"
+hs.proximity_off:
+  en: "Turn off"
+  ru: "Выключить"
+  uk: "Вимкнути"
+hs.proximity_on:
+  en: "Turn on"
+  ru: "Включить"
+  uk: "Увімкнути"
+hs.proximity_hint:
+  en: "With the sensor off, the display stays on when the headset isn't worn. A restart turns it back on."
+  ru: "Когда датчик выключен, экран не гаснет, если шлем снят. После перезагрузки датчик снова включается."
+  uk: "Коли датчик вимкнено, екран не гасне, якщо шолом знято. Після перезавантаження датчик знову вмикається."
 rev.heading:
   en: "Review install.txt: %{title}"
   ru: "Проверка install.txt: %{title}"

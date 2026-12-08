@@ -17,6 +17,18 @@ pub(super) fn quick(
 	});
 }
 
+async fn send_headset_details(device: &crate::adb::Device, sink: &EventSink) {
+	let (details, usage) = tokio::join!(device.details(), device.app_usage());
+	let details = match (details, usage) {
+		(Ok(d), Ok(u)) => Ok((d, u)),
+		(Err(e), _) | (_, Err(e)) => Err(e.to_string()),
+	};
+	sink.emit(Event::HeadsetDetails {
+		serial: device.serial().to_owned(),
+		details,
+	});
+}
+
 pub(super) async fn run(
 	paths: AppPaths,
 	settings: Settings,
@@ -214,15 +226,8 @@ pub(super) async fn run(
 				});
 			}
 			Command::RefreshHeadset(serial) => {
-				let (device, sink) = (state.adb.device(serial.clone()), state.sink.clone());
-				tokio::spawn(async move {
-					let (details, usage) = tokio::join!(device.details(), device.app_usage());
-					let details = match (details, usage) {
-						(Ok(d), Ok(u)) => Ok((d, u)),
-						(Err(e), _) | (_, Err(e)) => Err(e.to_string()),
-					};
-					sink.emit(Event::HeadsetDetails { serial, details });
-				});
+				let (device, sink) = (state.adb.device(serial), state.sink.clone());
+				tokio::spawn(async move { send_headset_details(&device, &sink).await });
 			}
 			Command::ReadAppLabels(serial) => {
 				let (device, sink) = (state.adb.device(serial.clone()), state.sink.clone());
@@ -541,14 +546,52 @@ pub(super) async fn run(
 				tweak,
 				value,
 			} => {
-				let device = state.adb.device(serial);
+				let (device, sink) = (state.adb.device(serial), state.sink.clone());
+				let property = tweak.properties().join(", ");
 				let done = if value.is_empty() {
-					t!("eng.tweak_reset", property = tweak.property()).into_owned()
+					t!("eng.tweak_reset", property = property).into_owned()
 				} else {
-					t!("eng.tweak_set", property = tweak.property(), value = value).into_owned()
+					t!("eng.tweak_set", property = property, value = value).into_owned()
 				};
 				quick(&state.sink, done, async move {
-					device.set_tweak(tweak, &value).await
+					device.set_tweak(tweak, &value).await?;
+					send_headset_details(&device, &sink).await;
+					Ok(())
+				});
+			}
+			Command::SetBlocked {
+				serial,
+				what,
+				blocked,
+			} => {
+				let (device, sink) = (state.adb.device(serial), state.sink.clone());
+				tokio::spawn(async move {
+					let package = what.package();
+					match device.set_blocked(what, blocked).await {
+						Ok(()) => {
+							let done = if blocked {
+								t!("eng.app_blocked", package = package)
+							} else {
+								t!("eng.app_unblocked", package = package)
+							};
+							sink.emit(Event::Notice(done.into_owned()));
+						}
+						Err(e) => sink.emit(Event::Error(
+							t!("eng.block_failed", package = package, error = e).into_owned(),
+						)),
+					}
+					send_headset_details(&device, &sink).await;
+				});
+			}
+			Command::SetProximity { serial, enabled } => {
+				let device = state.adb.device(serial);
+				let done = if enabled {
+					t!("eng.proximity_on")
+				} else {
+					t!("eng.proximity_off")
+				};
+				quick(&state.sink, done.into_owned(), async move {
+					device.set_proximity(enabled).await
 				});
 			}
 			Command::IgnoreContribution(package) => {

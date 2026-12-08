@@ -25,8 +25,8 @@ use gpui_kit::component::{
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use quest_sideloader_core::adb::{
-	AppUsage, BatteryHealth, ControllerSide, DeviceDetails, DeviceInfo, Leftover, PowerSource,
-	RebootMode, RemoteEntry, Tweak,
+	AppUsage, BatteryHealth, Blockable, ControllerSide, DeviceDetails, DeviceInfo, Leftover,
+	PowerSource, RebootMode, RemoteEntry, Tweak,
 };
 use quest_sideloader_core::catalog::Catalog;
 use quest_sideloader_core::saves::Backup;
