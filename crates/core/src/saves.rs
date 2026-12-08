@@ -150,29 +150,57 @@ fn relative_files(files: &[(String, u64)], remote_root: &str) -> Vec<(String, St
 		.collect()
 }
 
-/// Only debuggable apps allow `run-as`; for the rest this finds nothing.
-/// The flag says whether `run-as` worked.
+/// How files only the app may read can be reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Access {
+	None,
+	/// The app is debuggable.
+	RunAs,
+	/// `su` on a rooted headset; works for any app.
+	Root,
+}
+
+impl Access {
+	/// `command` run as the app or as root, or `None` without access.
+	fn wrap(self, package: &str, command: &str) -> Option<String> {
+		match self {
+			Self::None => None,
+			Self::RunAs => Some(format!("run-as {} {command}", shell_words::quote(package))),
+			Self::Root => Some(crate::adb::su(command)),
+		}
+	}
+}
+
+/// Without root, only debuggable apps allow `run-as`; for the rest this
+/// finds nothing.
 async fn stage_private_data(
 	device: &Device,
 	package: &str,
-) -> Result<(Vec<(String, String, u64)>, bool), SaveError> {
+) -> Result<(Vec<(String, String, u64)>, Access), SaveError> {
 	let q = |s: &str| shell_words::quote(s).into_owned();
 	let tmp = format!("{BACKUP_TMP}/{package}");
+	let src = q(&format!("/data/data/{package}"));
+	let access = if device.has_root().await {
+		Access::Root
+	} else {
+		Access::RunAs
+	};
+	let read = access
+		.wrap(package, &format!("tar -cf - -C {src} ."))
+		.expect("root or run-as");
 	let out = device
 		.shell(&format!(
-			"rm -rf {root}; mkdir -p {tmp}; run-as {pkg} tar -cf - -C {src} . | tar -xf - -C {tmp}",
+			"rm -rf {root}; mkdir -p {tmp}; {read} | tar -xf - -C {tmp}",
 			root = q(BACKUP_TMP),
 			tmp = q(&tmp),
-			pkg = q(package),
-			src = q(&format!("/data/data/{package}")),
 		))
 		.await?;
-	if out.stderr.contains("run-as:") {
+	if access == Access::RunAs && out.stderr.contains("run-as:") {
 		tracing::debug!(%package, stderr = %out.stderr.trim(), "no private data (run-as refused)");
-		return Ok((Vec::new(), false));
+		return Ok((Vec::new(), Access::None));
 	}
 	let files = device.list_files(&tmp).await?;
-	Ok((relative_files(&files, &tmp), true))
+	Ok((relative_files(&files, &tmp), access))
 }
 
 /// A skipped file that is probably the game's save, so the user is told
@@ -201,7 +229,7 @@ pub async fn back_up(
 	let cleanup = async {
 		let _ = device.shell(&format!("rm -rf {BACKUP_TMP}")).await;
 	};
-	let (private, run_as) = match private {
+	let (private, access) = match private {
 		Ok(private) => private,
 		Err(e) => {
 			cleanup.await;
@@ -234,26 +262,29 @@ pub async fn back_up(
 	let pulled = device.pull_readable(&pulls, progress).await;
 	cleanup.await;
 	let mut skipped = pulled?;
-	// Files only the app may read: an app that allows `run-as` can read them
-	// for us, streamed straight to the computer.
-	if run_as && !skipped.is_empty() {
+	// Files only the app may read: root, or an app that allows `run-as`, can
+	// read them for us, streamed straight to the computer.
+	if access != Access::None && !skipped.is_empty() {
 		let mut still = Vec::new();
 		for remote in skipped {
 			let Some((_, local)) = pulls.iter().find(|(r, _)| *r == remote) else {
 				continue;
 			};
-			let command = format!(
-				"run-as {} cat {}",
-				shell_words::quote(package),
-				shell_words::quote(&remote)
-			);
+			let path = if access == Access::Root {
+				crate::adb::root_path(&remote)
+			} else {
+				remote.clone()
+			};
+			let command = access
+				.wrap(package, &format!("cat {}", shell_words::quote(&path)))
+				.expect("root or run-as");
 			match device.shell_to_file(&command, local).await {
 				Ok((Some(0), _)) => {
 					let size = tokio::fs::metadata(local).await.map_or(0, |m| m.len());
 					progress(size);
 				}
 				result => {
-					tracing::warn!("run-as couldn't read {remote} either: {result:?}");
+					tracing::warn!("{access:?} couldn't read {remote} either: {result:?}");
 					let _ = tokio::fs::remove_file(local).await;
 					still.push(remote);
 				}
@@ -326,22 +357,30 @@ pub async fn restore(
 		let q = |s: &str| shell_words::quote(s).into_owned();
 		let tmp = format!("{RESTORE_TMP}/{package}");
 		let _ = device.shell(&format!("rm -rf {}", q(RESTORE_TMP))).await;
+		let root = device.has_root().await;
 		let pushed = device.push(private, &tmp, progress).await;
+		let dest = format!("/data/data/{package}");
+		let write = if root {
+			// Root's tar keeps the owners from the archive (shell's), so those files
+			// get the app's owner and SELinux label back. Only shell's and root's:
+			// `lib` is a link owned by system, and -h keeps chown off its target.
+			crate::adb::su(&format!(
+				"d={dest}; u=$(stat -c %u \"$d\") && tar -xf - -C \"$d\" && find \"$d\" \\( -user 2000 -o -user 0 \\) -exec chown -h \"$u:$u\" {{}} + && restorecon -R \"$d\"",
+				dest = q(&dest),
+			))
+		} else {
+			format!("run-as {} tar -xf - -C {}", q(package), q(&dest))
+		};
 		let result = match pushed {
 			Ok(()) => device
-				.shell(&format!(
-					"tar -cf - -C {tmp} . | run-as {pkg} tar -xf - -C {dest}",
-					tmp = q(&tmp),
-					pkg = q(package),
-					dest = q(&format!("/data/data/{package}")),
-				))
+				.shell(&format!("tar -cf - -C {} . | {write}", q(&tmp)))
 				.await
 				.map_err(SaveError::from),
 			Err(e) => Err(e.into()),
 		};
 		let _ = device.shell(&format!("rm -rf {}", q(RESTORE_TMP))).await;
 		let out = result?;
-		if out.stderr.contains("run-as:") {
+		if out.stderr.contains("run-as:") || (root && !out.success()) {
 			return Err(SaveError::PrivateRestore(out.stderr.trim().to_owned()));
 		}
 	}

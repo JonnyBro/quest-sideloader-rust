@@ -294,6 +294,7 @@ impl State {
 				let mirror_changed = settings.active_mirror() != self.settings.active_mirror();
 				self.settings = settings.clone();
 				crate::proxy::apply(&self.settings.proxy);
+				crate::adb::allow_root(self.settings.use_root);
 				self.sink.emit(Event::SettingsSaved(settings));
 				if adb_changed {
 					self.restart_tracker();
