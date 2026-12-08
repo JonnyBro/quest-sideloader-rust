@@ -52,6 +52,11 @@ pub struct DeviceDetails {
 	pub refresh_rate: Option<String>,
 	pub cpu_level: Option<String>,
 	pub gpu_level: Option<String>,
+	pub texture_size: Option<String>,
+	pub foveation: Option<String>,
+	/// `None` when the list of disabled apps couldn't be read.
+	pub updates_blocked: Option<bool>,
+	pub store_blocked: Option<bool>,
 	/// USB is in file transfer mode; `None` when the firmware doesn't say.
 	pub mtp: Option<bool>,
 	/// Horizon OS release, like `v209`, from the build branch.
@@ -171,15 +176,29 @@ pub enum Tweak {
 	RefreshRate,
 	CpuLevel,
 	GpuLevel,
+	/// Eye buffer size, `WIDTHxHEIGHT`.
+	TextureSize,
+	/// Fixed foveated rendering level.
+	Foveation,
 }
 
 impl Tweak {
-	pub fn property(self) -> &'static str {
+	/// The first one holds the value the UI shows.
+	pub fn properties(self) -> &'static [&'static str] {
 		match self {
-			Self::RefreshRate => "debug.oculus.refreshRate",
-			Self::CpuLevel => "debug.oculus.cpuLevel",
-			Self::GpuLevel => "debug.oculus.gpuLevel",
+			Self::RefreshRate => &["debug.oculus.refreshRate"],
+			Self::CpuLevel => &["debug.oculus.cpuLevel"],
+			Self::GpuLevel => &["debug.oculus.gpuLevel"],
+			Self::TextureSize => &["debug.oculus.textureWidth", "debug.oculus.textureHeight"],
+			Self::Foveation => &[
+				"debug.oculus.foveation.level",
+				"debug.oculus.foveation.dynamic",
+			],
 		}
+	}
+
+	pub fn property(self) -> &'static str {
+		self.properties()[0]
 	}
 
 	/// Values the UI offers; an empty string resets to the system default.
@@ -187,6 +206,46 @@ impl Tweak {
 		match self {
 			Self::RefreshRate => &["", "72", "90", "120"],
 			Self::CpuLevel | Self::GpuLevel => &["", "0", "1", "2", "3", "4", "5"],
+			// Quest 2 and Quest 3 native, then about 1.3 times that.
+			Self::TextureSize => &["", "1832x1920", "2064x2208", "2368x2464", "2688x2880"],
+			Self::Foveation => &["", "0", "1", "2", "3", "4"],
+		}
+	}
+
+	/// One value per property, `None` for a value the UI doesn't offer.
+	/// Any sane size is taken, since the UI also offers the headset's own.
+	fn values(self, choice: &str) -> Option<Vec<String>> {
+		if self == Self::TextureSize && !choice.is_empty() {
+			let (w, h) = choice.split_once('x')?;
+			let ok = |v: &str| v.parse::<u32>().is_ok_and(|v| (256..=8192).contains(&v));
+			return (ok(w) && ok(h)).then(|| vec![w.to_owned(), h.to_owned()]);
+		}
+		if !self.choices().contains(&choice) {
+			return None;
+		}
+		if choice.is_empty() {
+			return Some(vec![String::new(); self.properties().len()]);
+		}
+		Some(match self {
+			// Any level above 0 also lets the runtime lower it when the GPU has headroom.
+			Self::Foveation => vec![choice.to_owned(), u8::from(choice != "0").to_string()],
+			_ => vec![choice.to_owned()],
+		})
+	}
+}
+
+/// System apps that can be switched off to stop updates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Blockable {
+	OsUpdates,
+	Store,
+}
+
+impl Blockable {
+	pub fn package(self) -> &'static str {
+		match self {
+			Self::OsUpdates => "com.oculus.updater",
+			Self::Store => "com.oculus.store",
 		}
 	}
 }
@@ -207,6 +266,12 @@ pub struct SafetyCheck {
 	pub name: String,
 	pub value: String,
 	pub applied: bool,
+}
+
+/// `pm list packages` output has `package:<name>` lines.
+fn is_listed(list: &str, package: &str) -> bool {
+	list.lines()
+		.any(|line| line.trim().strip_prefix("package:") == Some(package))
 }
 
 fn quote(s: &str) -> String {
@@ -398,13 +463,60 @@ impl Device {
 	}
 
 	pub async fn set_tweak(&self, tweak: Tweak, value: &str) -> Result<(), AdbError> {
-		let value = if value.is_empty() { "\"\"" } else { value };
-		if !value.bytes().all(|b| b.is_ascii_digit() || b == b'"') {
-			return Err(AdbError::Protocol(format!("invalid value {value}")));
+		let values = tweak
+			.values(value)
+			.ok_or_else(|| AdbError::Protocol(format!("invalid value {value}")))?;
+		for (property, value) in tweak.properties().iter().zip(values) {
+			let value = if value.is_empty() {
+				"\"\"".into()
+			} else {
+				value
+			};
+			self.shell_ok(&format!("setprop {property} {value}"))
+				.await?;
 		}
-		self.shell_ok(&format!("setprop {} {value}", tweak.property()))
-			.await
-			.map(drop)
+		Ok(())
+	}
+
+	async fn disabled_packages(&self) -> Result<String, AdbError> {
+		self.shell_ok("pm list packages -d").await
+	}
+
+	/// Fails when the app didn't change state: newer firmware refuses to
+	/// disable some system apps, and `pm` doesn't always say so.
+	pub async fn set_blocked(&self, what: Blockable, blocked: bool) -> Result<(), AdbError> {
+		let package = what.package();
+		let command = if blocked {
+			format!("pm disable-user --user 0 {package}")
+		} else {
+			format!("pm enable {package}")
+		};
+		let out = self.shell(&command).await?;
+		let now = is_listed(&self.disabled_packages().await?, package);
+		if now != blocked {
+			let reason = [out.stderr.trim(), out.stdout.trim()]
+				.into_iter()
+				.find(|s| !s.is_empty())
+				.unwrap_or_default()
+				.to_owned();
+			return Err(AdbError::Server(reason));
+		}
+		Ok(())
+	}
+
+	/// With the sensor off, the display stays on when the headset isn't worn,
+	/// until it is turned back on or the headset restarts.
+	pub async fn set_proximity(&self, enabled: bool) -> Result<(), AdbError> {
+		let action = if enabled {
+			"automation_disable"
+		} else {
+			"prox_close"
+		};
+		self.shell_ok(&format!(
+			"am broadcast -a com.oculus.vrpowermanager.{action}"
+		))
+		.await
+		.map(drop)
 	}
 
 	/// Turns App Safety (the binary and PHA checks that flag sideloaded apps)
@@ -501,12 +613,19 @@ impl Device {
 			self.shell("svc usb getFunctions"),
 		);
 		// The full Wi-Fi and thermal dumps are long; the device cuts them down.
-		let (wifi, thermal, controllers, display) = tokio::join!(
+		let (wifi, thermal, controllers, display, disabled) = tokio::join!(
 			self.shell("dumpsys wifi | grep -m1 'mWifiInfo SSID'"),
 			self.shell("dumpsys thermalservice | grep -m20 'Temperature{'"),
 			self.shell("dumpsys OVRRemoteService | grep 'Paired device:'"),
 			self.shell("wm size"),
+			self.disabled_packages(),
 		);
+		let disabled = disabled.ok();
+		let blocked = |what: Blockable| {
+			disabled
+				.as_deref()
+				.map(|list| is_listed(list, what.package()))
+		};
 		let battery = battery.ok().map(|b| b.stdout);
 		let (memory_total, memory_available) = memory
 			.ok()
@@ -528,6 +647,13 @@ impl Device {
 			refresh_rate: prop(Tweak::RefreshRate.property()),
 			cpu_level: prop(Tweak::CpuLevel.property()),
 			gpu_level: prop(Tweak::GpuLevel.property()),
+			texture_size: prop("debug.oculus.textureWidth")
+				.zip(prop("debug.oculus.textureHeight"))
+				.filter(|(w, h)| w != "0" && h != "0")
+				.map(|(w, h)| format!("{w}x{h}")),
+			foveation: prop(Tweak::Foveation.property()),
+			updates_blocked: blocked(Blockable::OsUpdates),
+			store_blocked: blocked(Blockable::Store),
 			mtp: usb
 				.ok()
 				.filter(|u| u.success())
@@ -793,6 +919,41 @@ fn parse_inet(text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn tweak_values() {
+		assert_eq!(
+			Tweak::TextureSize.values("2064x2208"),
+			Some(vec!["2064".into(), "2208".into()])
+		);
+		assert_eq!(
+			Tweak::Foveation.values("0"),
+			Some(vec!["0".into(), "0".into()])
+		);
+		assert_eq!(
+			Tweak::Foveation.values("3"),
+			Some(vec!["3".into(), "1".into()])
+		);
+		assert_eq!(
+			Tweak::TextureSize.values(""),
+			Some(vec![String::new(), String::new()])
+		);
+		assert_eq!(Tweak::RefreshRate.values("90"), Some(vec!["90".into()]));
+		assert_eq!(
+			Tweak::TextureSize.values("1800x1920"),
+			Some(vec!["1800".into(), "1920".into()])
+		);
+		assert_eq!(Tweak::TextureSize.values("1800x1920; reboot"), None);
+		assert_eq!(Tweak::TextureSize.values("10x10"), None);
+		assert_eq!(Tweak::RefreshRate.values("1; reboot"), None);
+	}
+
+	#[test]
+	fn listed_packages() {
+		let list = "package:com.oculus.updater\npackage:com.oculus.updater.extra\n";
+		assert!(is_listed(list, "com.oculus.updater"));
+		assert!(!is_listed(list, "com.oculus.store"));
+	}
 
 	#[tokio::test]
 	async fn mtp_switches_usb_functions() {

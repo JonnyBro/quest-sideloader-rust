@@ -415,6 +415,26 @@ eng.tweak_set:
   en: "%{property} set to %{value}"
   ru: "%{property} теперь %{value}"
   uk: "%{property} тепер %{value}"
+eng.app_blocked:
+  en: "%{package} is disabled; it won't update anything until you enable it again"
+  ru: "%{package} отключен и ничего не обновит, пока его не включить обратно"
+  uk: "%{package} вимкнено, і він нічого не оновить, доки його не ввімкнути назад"
+eng.app_unblocked:
+  en: "%{package} is enabled again"
+  ru: "%{package} снова включен"
+  uk: "%{package} знову ввімкнено"
+eng.block_failed:
+  en: "the headset didn't switch %{package}; this firmware may protect it (%{error})"
+  ru: "шлем не переключил %{package}; возможно, эта прошивка его защищает (%{error})"
+  uk: "шолом не перемкнув %{package}; можливо, ця прошивка його захищає (%{error})"
+eng.proximity_off:
+  en: "Proximity sensor is off: the display stays on when the headset isn't worn, until you turn it back on or restart"
+  ru: "Датчик приближения выключен: экран не гаснет, когда шлем снят, пока датчик не включить обратно или не перезагрузить шлем"
+  uk: "Датчик наближення вимкнено: екран не гасне, коли шолом знято, доки датчик не ввімкнути назад або не перезавантажити шолом"
+eng.proximity_on:
+  en: "Proximity sensor is on"
+  ru: "Датчик приближения включен"
+  uk: "Датчик наближення ввімкнено"
 dev.connect_failed:
   en: "connect %{address}: %{error}"
   ru: "подключение к %{address}: %{error}"

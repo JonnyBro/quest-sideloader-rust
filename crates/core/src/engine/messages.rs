@@ -129,6 +129,15 @@ pub enum Command {
 		tweak: crate::adb::Tweak,
 		value: String,
 	},
+	SetBlocked {
+		serial: String,
+		what: crate::adb::Blockable,
+		blocked: bool,
+	},
+	SetProximity {
+		serial: String,
+		enabled: bool,
+	},
 	RefreshDevice(String),
 	/// Answered with [`Event::AppLabels`]; only new app versions are read.
 	ReadAppLabels(String),
