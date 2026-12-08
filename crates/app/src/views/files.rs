@@ -23,6 +23,7 @@ use crate::widgets::{
 const ROW_HEIGHT: f32 = 36.;
 const SIZE_W: f32 = 96.;
 const DATE_W: f32 = 150.;
+const MODE_W: f32 = 100.;
 const OWNER_W: f32 = 110.;
 
 pub struct FilesView {
@@ -491,6 +492,12 @@ impl FilesView {
 			)
 			.child(
 				div()
+					.w(px(MODE_W))
+					.flex_shrink_0()
+					.child(t!("files.col_mode").into_owned()),
+			)
+			.child(
+				div()
 					.w(px(OWNER_W))
 					.flex_shrink_0()
 					.child(t!("files.col_owner").into_owned()),
@@ -568,6 +575,15 @@ impl FilesView {
 							.gap_2()
 							.child(icon.small())
 							.child(div().truncate().child(entry.name.clone())),
+					)
+					.child(
+						div()
+							.w(px(MODE_W))
+							.flex_shrink_0()
+							.text_sm()
+							.text_color(theme.muted_foreground)
+							.mono(cx)
+							.child(entry.mode.clone()),
 					)
 					.children([&entry.owner, &entry.group].map(|name| {
 						div()
