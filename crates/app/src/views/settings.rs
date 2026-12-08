@@ -1064,6 +1064,23 @@ impl SettingsView {
 				cx,
 			))
 			.child(field(
+				t!("set.root").into(),
+				v_flex()
+					.gap_1()
+					.items_start()
+					.child(
+						Checkbox::new("use-root")
+							.label(t!("set.use_root").into_owned())
+							.checked(self.draft.use_root)
+							.on_click(cx.listener(|this, checked: &bool, _, cx| {
+								this.draft.use_root = *checked;
+								cx.notify();
+							})),
+					)
+					.child(hint(t!("set.use_root_hint").into(), cx)),
+				cx,
+			))
+			.child(field(
 				t!("chk.button").into(),
 				v_flex()
 					.gap_1()

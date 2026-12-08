@@ -399,7 +399,9 @@ impl Device {
 				)
 			};
 			let out = self.shell_with_timeout(&command, MOVE_TIMEOUT).await?;
-			if out.success() {
+			if out.success() && self.give_to_app(remote).await {
+				Ok(())
+			} else if out.success() {
 				// Android/data is plain ext4 here, so new files are shell's with 660 and the game
 				// can't open them. The package folder stays 2770, so other apps still can't get in.
 				let open_up = format!(
@@ -420,6 +422,31 @@ impl Device {
 		.await;
 		let _ = self.shell(&format!("rm -rf {}", q(&tmp_root))).await;
 		result
+	}
+
+	/// With root, files shell created under an app's `Android/data` or `obb`
+	/// folder get the app as owner, as if the app made them. False without root.
+	async fn give_to_app(&self, remote: &str) -> bool {
+		let Some(app_dir) = app_dir_of(remote) else {
+			return false;
+		};
+		if !self.has_root().await {
+			return false;
+		}
+		let package = app_dir.rsplit('/').next().unwrap_or_default();
+		let q = |s: &str| shell_words::quote(s).into_owned();
+		let command = super::su(&format!(
+			"u=$(stat -c %u {data}) && find {dir} -user 2000 -exec chown -h \"$u\" {{}} +",
+			data = q(&format!("/data/data/{package}")),
+			dir = q(&super::root_path(&app_dir)),
+		));
+		match self.shell_with_timeout(&command, MOVE_TIMEOUT).await {
+			Ok(out) if out.success() => true,
+			result => {
+				tracing::warn!(%remote, "root couldn't give the files to the app: {result:?}");
+				false
+			}
+		}
 	}
 
 	/// `len` bytes of `path` from `offset`, as raw bytes: `exec` has no shell
@@ -578,6 +605,15 @@ fn install_result(output: &str) -> Result<(), AdbError> {
 	}
 }
 
+/// `/sdcard/Android/{data,obb}/<package>` for a path inside it.
+fn app_dir_of(remote: &str) -> Option<String> {
+	let rest = remote.strip_prefix("/sdcard/Android/")?;
+	let mut parts = rest.split('/');
+	let kind = parts.next().filter(|k| matches!(*k, "data" | "obb"))?;
+	let package = parts.next().filter(|p| !p.is_empty() && *p != "..")?;
+	Some(format!("/sdcard/Android/{kind}/{package}"))
+}
+
 #[cfg(test)]
 mod tests {
 	use std::net::SocketAddr;
@@ -587,6 +623,20 @@ mod tests {
 
 	use super::*;
 	use crate::adb::testing::*;
+
+	#[test]
+	fn finds_the_app_folder() {
+		assert_eq!(
+			app_dir_of("/sdcard/Android/data/com.a/files/x.sav").as_deref(),
+			Some("/sdcard/Android/data/com.a")
+		);
+		assert_eq!(
+			app_dir_of("/sdcard/Android/obb/com.a").as_deref(),
+			Some("/sdcard/Android/obb/com.a")
+		);
+		assert_eq!(app_dir_of("/sdcard/Download/x"), None);
+		assert_eq!(app_dir_of("/sdcard/Android/media/com.a"), None);
+	}
 
 	async fn fake_server(
 		expect_serial: &'static str,

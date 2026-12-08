@@ -116,6 +116,9 @@ pub struct Settings {
 	pub hidden_games: Vec<String>,
 	#[serde(skip_serializing_if = "ProxySettings::is_default")]
 	pub proxy: ProxySettings,
+	/// Use `su` on headsets rooted with Magisk.
+	#[serde(skip_serializing_if = "std::ops::Not::not")]
+	pub use_root: bool,
 }
 
 impl Settings {
@@ -297,6 +300,7 @@ impl Default for Settings {
 			favorite_games: Vec::new(),
 			hidden_games: Vec::new(),
 			proxy: ProxySettings::default(),
+			use_root: false,
 		}
 	}
 }
@@ -457,6 +461,7 @@ mod tests {
 				username: "me".into(),
 				password: "secret".into(),
 			},
+			use_root: true,
 		};
 		settings.save(&paths).unwrap();
 		assert_eq!(Settings::load(&paths).unwrap(), settings);

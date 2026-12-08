@@ -1291,6 +1291,18 @@ set.all_downloads:
   en: "for all downloads together"
   ru: "на все загрузки вместе"
   uk: "на всі завантаження разом"
+set.root:
+  en: "Root"
+  ru: "Root"
+  uk: "Root"
+set.use_root:
+  en: "Use root (su) if the headset has Magisk"
+  ru: "Использовать root (su), если на шлеме есть Magisk"
+  uk: "Використовувати root (su), якщо на шоломі є Magisk"
+set.use_root_hint:
+  en: "Backups then include the private data of any game, not only debuggable ones, and files copied into Android/data and obb are owned by the game itself. The first time, Magisk on the headset asks to allow Shell."
+  ru: "Тогда бэкапы включают личные данные любой игры, а не только debuggable, а владельцем файлов, скопированных в Android/data и obb, становится сама игра. В первый раз Magisk на шлеме попросит разрешить доступ для Shell."
+  uk: "Тоді резервні копії містять особисті дані будь-якої гри, а не лише debuggable, а власником файлів, скопійованих в Android/data та obb, стає сама гра. Першого разу Magisk на шоломі попросить дозволити доступ для Shell."
 set.adb_binary:
   en: "ADB binary"
   ru: "Программа ADB"

@@ -8,6 +8,7 @@ mod error;
 mod firmware;
 mod parse;
 mod protocol;
+mod root;
 mod server;
 mod sync;
 #[cfg(test)]
@@ -21,5 +22,7 @@ pub use browse::RemoteEntry;
 pub use device::{Device, OutputStream, ShellOutput};
 pub use error::AdbError;
 pub use parse::{Battery, DeviceEntry, DeviceInfo, DeviceState, Package, Storage};
+pub use root::allow_root;
+pub(crate) use root::{root_path, su};
 pub use server::{AdbServer, DEFAULT_PORT, DeviceTracker, MdnsService};
 pub use sync::{LocalFile, Progress, list_files};

@@ -38,6 +38,7 @@ pub(super) async fn run(
 ) {
 	tracing::info!("engine started");
 	crate::proxy::apply(&settings.proxy);
+	crate::adb::allow_root(settings.use_root);
 	let adb = AdbServer::with_port(settings.adb_path.clone(), adb_port);
 	let tracker = devices::spawn_tracker(adb.clone(), sink.clone());
 	let mut library = library::Library::new(
