@@ -189,6 +189,16 @@ impl HeadsetView {
 			if let Some(p) = &d.security_patch {
 				system.push((t!("hs.security_patch").into(), p.clone(), true));
 			}
+			if let Some(r) = &d.root {
+				let mut text = match &r.magisk {
+					Some(v) => format!("Magisk {v}"),
+					None => t!("hs.root_su").into_owned(),
+				};
+				if r.granted {
+					text.push_str(&format!(", {}", t!("hs.root_granted")));
+				}
+				system.push((t!("hs.root").into(), text, false));
+			}
 			if let Some(size) = &d.display {
 				system.push((t!("hs.display").into(), size.clone(), true));
 			}

@@ -90,6 +90,12 @@ pub(super) fn spawn_pull(
 				t.bytes(now, Some(total.max(now)));
 			};
 			let skipped = device.pull_readable(&plan, &progress).await?;
+			let retry: Vec<_> = plan
+				.iter()
+				.filter(|(remote, _)| skipped.contains(remote))
+				.cloned()
+				.collect();
+			let skipped = device.pull_with_root(&retry, &progress).await;
 			if let Some(first) = skipped.first() {
 				t.report(Update::Warning(
 					t!("hs.skipped_unreadable", n = skipped.len(), first = first).into_owned(),

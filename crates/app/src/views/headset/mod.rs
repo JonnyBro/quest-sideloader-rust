@@ -222,6 +222,10 @@ impl HeadsetView {
 		cx.notify();
 	}
 
+	pub fn set_root(&mut self, root: bool, cx: &mut Context<Self>) {
+		self.files.update(cx, |f, cx| f.set_root(root, cx));
+	}
+
 	pub fn set_listing(
 		&mut self,
 		serial: &str,

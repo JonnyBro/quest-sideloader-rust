@@ -73,6 +73,16 @@ pub struct DeviceDetails {
 	/// `None` when Wi-Fi isn't connected.
 	pub wifi: Option<WifiLink>,
 	pub controllers: Vec<Controller>,
+	pub root: Option<RootInfo>,
+}
+
+/// A root manager found on the headset, seen without asking `su`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RootInfo {
+	/// `None` when there is an `su` but no `magisk` binary.
+	pub magisk: Option<String>,
+	/// `su` already worked this session; the app doesn't ask just to show this.
+	pub granted: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -491,8 +501,17 @@ impl Device {
 		} else {
 			format!("pm enable {package}")
 		};
-		let out = self.shell(&command).await?;
-		let now = is_listed(&self.disabled_packages().await?, package);
+		let mut out = self.shell(&command).await?;
+		let mut now = is_listed(&self.disabled_packages().await?, package);
+		// Protected system apps refuse `disable-user` from shell; root can
+		// disable them outright, and enable them again the same way.
+		if now != blocked && self.has_root().await {
+			let verb = if blocked { "disable" } else { "enable" };
+			out = self
+				.shell(&super::su(&format!("pm {verb} {package}")))
+				.await?;
+			now = is_listed(&self.disabled_packages().await?, package);
+		}
 		if now != blocked {
 			let reason = [out.stderr.trim(), out.stdout.trim()]
 				.into_iter()
@@ -613,12 +632,13 @@ impl Device {
 			self.shell("svc usb getFunctions"),
 		);
 		// The full Wi-Fi and thermal dumps are long; the device cuts them down.
-		let (wifi, thermal, controllers, display, disabled) = tokio::join!(
+		let (wifi, thermal, controllers, display, disabled, root) = tokio::join!(
 			self.shell("dumpsys wifi | grep -m1 'mWifiInfo SSID'"),
 			self.shell("dumpsys thermalservice | grep -m20 'Temperature{'"),
 			self.shell("dumpsys OVRRemoteService | grep 'Paired device:'"),
 			self.shell("wm size"),
 			self.disabled_packages(),
+			self.shell(ROOT_PROBE),
 		);
 		let disabled = disabled.ok();
 		let blocked = |what: Blockable| {
@@ -669,6 +689,13 @@ impl Device {
 				.ok()
 				.map(|c| parse_controllers(&c.stdout))
 				.unwrap_or_default(),
+			root: root
+				.ok()
+				.and_then(|r| parse_root(&r.stdout))
+				.map(|magisk| RootInfo {
+					magisk,
+					granted: self.root_known(),
+				}),
 		})
 	}
 
@@ -759,6 +786,19 @@ fn parse_apk_sizes(text: &str) -> Vec<(String, u64)> {
 			Some((package.to_owned(), bytes.parse().ok()?))
 		})
 		.collect()
+}
+
+/// `magisk -v` runs without root; `su` alone means some other root manager.
+const ROOT_PROBE: &str = "magisk -v 2>/dev/null || { command -v su >/dev/null && echo su; }";
+
+/// `27.0:MAGISK:R` -> `Some(Some("27.0"))`, `su` -> `Some(None)`.
+fn parse_root(text: &str) -> Option<Option<String>> {
+	let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+	if line == "su" {
+		return Some(None);
+	}
+	let version = line.split(':').next().unwrap_or(line).trim();
+	Some((!version.is_empty()).then(|| version.to_owned()))
 }
 
 /// `releases-oculus-14.0-v209` -> `v209`.
@@ -1020,6 +1060,9 @@ mod tests {
 		);
 		assert_eq!(parse_horizon_version("main"), None);
 		assert_eq!(parse_horizon_version("x-v"), None);
+		assert_eq!(parse_root("27.0:MAGISK:R\n"), Some(Some("27.0".to_owned())));
+		assert_eq!(parse_root("su\n"), Some(None));
+		assert_eq!(parse_root(""), None);
 		assert_eq!(
 			parse_wm_size("Physical size: 3664x1920\n").as_deref(),
 			Some("3664x1920")
