@@ -51,7 +51,7 @@ fn main() {
 
 			let options = WindowOptions {
 				window_bounds: Some(ui.window.map(|b| b.to_window()).unwrap_or_else(|| {
-					WindowBounds::Windowed(Bounds::centered(None, size(px(1200.), px(780.)), cx))
+					WindowBounds::Windowed(Bounds::centered(None, first_size(cx), cx))
 				})),
 				window_min_size: Some(size(px(900.), px(560.))),
 				titlebar: Some(TitlebarOptions {
@@ -174,4 +174,15 @@ fn init_logging(
 			None
 		}
 	}
+}
+
+/// Big enough for the headset tab without scrolling, but never past a small screen.
+fn first_size(cx: &App) -> Size<Pixels> {
+	let (mut width, mut height) = (px(1440.), px(920.));
+	if let Some(display) = cx.primary_display() {
+		let screen = display.bounds().size;
+		width = width.min(screen.width * 0.9);
+		height = height.min(screen.height * 0.9);
+	}
+	size(width.max(px(900.)), height.max(px(560.)))
 }

@@ -10,7 +10,7 @@ use super::Device;
 static ALLOWED: AtomicBool = AtomicBool::new(false);
 /// Serials where `su` worked; a refusal isn't kept, so allowing it later works.
 static FOUND: Mutex<Option<HashSet<String>>> = Mutex::new(None);
-/// The first `su` waits for the user to allow Shell in Magisk on the headset.
+/// Before Magisk 31.1 the first `su` waits for the user to allow Shell on the headset.
 const SU_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub fn allow_root(allowed: bool) {
@@ -36,17 +36,22 @@ pub(crate) fn root_path(path: &str) -> String {
 }
 
 impl Device {
+	/// `su` already worked on this headset; never runs it.
+	pub fn root_known(&self) -> bool {
+		ALLOWED.load(Ordering::Relaxed)
+			&& FOUND
+				.lock()
+				.unwrap_or_else(|e| e.into_inner())
+				.as_ref()
+				.is_some_and(|f| f.contains(self.serial()))
+	}
+
 	/// Whether root is turned on in the settings and `su` works on this headset.
 	pub async fn has_root(&self) -> bool {
 		if !ALLOWED.load(Ordering::Relaxed) {
 			return false;
 		}
-		let known = FOUND
-			.lock()
-			.unwrap_or_else(|e| e.into_inner())
-			.as_ref()
-			.is_some_and(|f| f.contains(self.serial()));
-		if known {
+		if self.root_known() {
 			return true;
 		}
 		match self.shell_with_timeout(&su("id"), SU_TIMEOUT).await {

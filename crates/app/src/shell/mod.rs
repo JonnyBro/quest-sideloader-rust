@@ -317,6 +317,7 @@ impl Shell {
 			view.set_prefs(&ui.headset);
 			view.set_copies(copies.clone());
 			view.set_held(held_updates(&settings), cx);
+			view.set_root(settings.use_root, cx);
 			view
 		});
 		let headset_events = cx.subscribe_in(
@@ -654,8 +655,11 @@ impl Shell {
 		let held = held_updates(&self.settings);
 		let favorites = self.settings.favorite_games.iter().cloned().collect();
 		let hidden = self.settings.hidden_games.iter().cloned().collect();
-		self.headset
-			.update(cx, |h, cx| h.set_held(held.clone(), cx));
+		let root = self.settings.use_root;
+		self.headset.update(cx, |h, cx| {
+			h.set_held(held.clone(), cx);
+			h.set_root(root, cx);
+		});
 		self.catalog.update(cx, |c, cx| {
 			c.set_mirror(mirror, cx);
 			c.set_no_upload(no_upload, cx);

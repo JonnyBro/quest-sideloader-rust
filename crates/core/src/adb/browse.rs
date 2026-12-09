@@ -73,10 +73,11 @@ impl Device {
 	pub async fn list_dir(&self, dir: &str) -> Result<Vec<RemoteEntry>, AdbError> {
 		let quoted = shell_words::quote(dir);
 		// -H: /sdcard itself is a symlink. -L: show linked folders as folders.
+		let command = format!(
+			"find -H {quoted} -mindepth 1 -maxdepth 1 -exec stat -L -c '%F/%s/%Y/%A/%U/%G/%n' {{}} +"
+		);
 		let out = self
-			.shell(&format!(
-				"find -H {quoted} -mindepth 1 -maxdepth 1 -exec stat -L -c '%F/%s/%Y/%A/%U/%G/%n' {{}} +"
-			))
+			.shell(&self.outside_storage(dir, &command).await?)
 			.await?;
 		let mut entries = parse_listing(&out.stdout);
 		if entries.is_empty() && !out.success() && !out.stderr.trim().is_empty() {
@@ -102,11 +103,12 @@ impl Device {
 		for path in paths {
 			let path = path.trim_end_matches('/');
 			let parent = path.rsplit_once('/').map_or("", |(p, _)| p);
+			let command = format!(
+				"find -H {} -type f -exec stat -c '%s %n' {{}} +",
+				shell_words::quote(path)
+			);
 			let out = self
-				.shell(&format!(
-					"find -H {} -type f -exec stat -c '%s %n' {{}} +",
-					shell_words::quote(path)
-				))
+				.shell(&self.outside_storage(path, &command).await?)
 				.await?;
 			for line in out.stdout.lines() {
 				let Some((size, file)) = line.split_once(' ') else {
@@ -126,6 +128,52 @@ impl Device {
 			}
 		}
 		Ok((plan, total))
+	}
+
+	/// Outside `/sdcard` only root may look, and only to read.
+	async fn outside_storage(&self, path: &str, command: &str) -> Result<String, AdbError> {
+		if in_storage(path) {
+			Ok(command.to_owned())
+		} else if self.has_root().await {
+			Ok(super::su(command))
+		} else {
+			Err(AdbError::Server(
+				rust_i18n::t!("err.root_needed").into_owned(),
+			))
+		}
+	}
+
+	/// Root reads what adb's file transfer may not, one file at a time.
+	/// Returns the files it couldn't read either.
+	pub async fn pull_with_root(
+		&self,
+		files: &[(String, PathBuf)],
+		progress: super::Progress<'_>,
+	) -> Vec<String> {
+		if files.is_empty() || !self.has_root().await {
+			return files.iter().map(|(remote, _)| remote.clone()).collect();
+		}
+		let mut failed = Vec::new();
+		for (remote, local) in files {
+			if let Some(parent) = local.parent() {
+				let _ = tokio::fs::create_dir_all(parent).await;
+			}
+			let command = super::su(&format!(
+				"cat {}",
+				shell_words::quote(&super::root_path(remote))
+			));
+			match self.shell_to_file(&command, local).await {
+				Ok((Some(0), _)) => {
+					progress(tokio::fs::metadata(local).await.map_or(0, |m| m.len()));
+				}
+				result => {
+					tracing::warn!("root couldn't read {remote}: {result:?}");
+					let _ = tokio::fs::remove_file(local).await;
+					failed.push(remote.clone());
+				}
+			}
+		}
+		failed
 	}
 
 	pub async fn make_dir(&self, dir: &str, name: &str) -> Result<(), AdbError> {

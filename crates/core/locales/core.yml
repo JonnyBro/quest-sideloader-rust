@@ -463,6 +463,10 @@ err.ota_rejected:
   en: "the headset rejected the update; the reason is on its screen (for example, another model or an older version)"
   ru: "шлем отклонил обновление, причина на его экране (например, другая модель или более старая версия)"
   uk: "шолом відхилив оновлення, причина на його екрані (наприклад, інша модель або старіша версія)"
+err.root_needed:
+  en: "only root can look outside /sdcard: turn it on in Settings, Tools, and allow Shell in Magisk on the headset"
+  ru: "за пределами /sdcard смотреть может только root: включите его в Настройках, раздел Инструменты, и разрешите Shell в Magisk на шлеме"
+  uk: "за межами /sdcard дивитися може лише root: увімкніть його в Налаштуваннях, розділ Інструменти, і дозвольте Shell у Magisk на шоломі"
 dev.connect_failed:
   en: "connect %{address}: %{error}"
   ru: "подключение к %{address}: %{error}"

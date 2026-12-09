@@ -239,6 +239,10 @@ files.push_hint:
   en: "Copies files into the open folder. You can also drag them onto this list."
   ru: "Копирует файлы в открытую папку. Их можно и просто перетащить на этот список."
   uk: "Копіює файли у відкриту теку. Їх можна й просто перетягнути на цей список."
+files.read_only:
+  en: "Outside /sdcard, files can only be viewed and downloaded."
+  ru: "За пределами /sdcard файлы можно только смотреть и скачивать."
+  uk: "За межами /sdcard файли можна лише переглядати та завантажувати."
 files.col_mode:
   en: "Permissions"
   ru: "Права"
@@ -1300,9 +1304,9 @@ set.use_root:
   ru: "Использовать root (su), если на шлеме есть Magisk"
   uk: "Використовувати root (su), якщо на шоломі є Magisk"
 set.use_root_hint:
-  en: "Backups then include the private data of any game, not only debuggable ones, and files copied into Android/data and obb are owned by the game itself. The first time, Magisk on the headset asks to allow Shell."
-  ru: "Тогда бэкапы включают личные данные любой игры, а не только debuggable, а владельцем файлов, скопированных в Android/data и obb, становится сама игра. В первый раз Magisk на шлеме попросит разрешить доступ для Shell."
-  uk: "Тоді резервні копії містять особисті дані будь-якої гри, а не лише debuggable, а власником файлів, скопійованих в Android/data та obb, стає сама гра. Першого разу Magisk на шоломі попросить дозволити доступ для Shell."
+  en: "Backups then include the private data of any game, not only debuggable ones. Files copied into Android/data and obb are owned by the game itself. The file manager can view and download files outside /sdcard, and protected system apps such as the OS updater can be turned off. Shell needs root access in Magisk on the headset: older versions ask the first time, and from 31.1 it is granted in advance on the Superuser tab."
+  ru: "Тогда бэкапы включают личные данные любой игры, а не только debuggable. Владельцем файлов, скопированных в Android/data и obb, становится сама игра. Файловый менеджер может смотреть и скачивать файлы за пределами /sdcard, а защищенные системные приложения, например обновления ОС, можно отключить. Shell нужен root-доступ в Magisk на шлеме: старые версии спрашивают при первом запросе, а с 31.1 его выдают заранее на вкладке Суперпользователь."
+  uk: "Тоді резервні копії містять особисті дані будь-якої гри, а не лише debuggable. Власником файлів, скопійованих в Android/data та obb, стає сама гра. Файловий менеджер може переглядати та завантажувати файли за межами /sdcard, а захищені системні застосунки, наприклад оновлення ОС, можна вимкнути. Shell потрібен root-доступ у Magisk на шоломі: старі версії питають під час першого запиту, а з 31.1 його надають заздалегідь на вкладці Суперкористувач."
 set.adb_binary:
   en: "ADB binary"
   ru: "Программа ADB"
@@ -2419,6 +2423,18 @@ hs.security_patch:
   en: "Security patch"
   ru: "Патч безопасности"
   uk: "Патч безпеки"
+hs.root:
+  en: "Root"
+  ru: "Root"
+  uk: "Root"
+hs.root_su:
+  en: "su found"
+  ru: "найден su"
+  uk: "знайдено su"
+hs.root_granted:
+  en: "access allowed"
+  ru: "доступ разрешён"
+  uk: "доступ дозволено"
 hs.display:
   en: "Display"
   ru: "Дисплей"

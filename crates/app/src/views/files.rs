@@ -11,7 +11,7 @@ use gpui_kit::component::{ActiveTheme, Disableable, Icon, IconName, Sizable, h_f
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use quest_sideloader_core::adb::RemoteEntry;
-use quest_sideloader_core::adb::browse::{STORAGE_ROOT, join, valid_name};
+use quest_sideloader_core::adb::browse::{STORAGE_ROOT, in_storage, join, valid_name};
 use quest_sideloader_core::{Command, Engine, format_bytes};
 
 use crate::icons::AppIcon;
@@ -35,6 +35,8 @@ pub struct FilesView {
 	requested: Option<(String, String)>,
 	selected: HashSet<String>,
 	clipboard: Option<Clipboard>,
+	/// Root is on: the whole file system can be read, `/sdcard` still written.
+	root: bool,
 }
 
 struct Clipboard {
@@ -52,7 +54,25 @@ impl FilesView {
 			requested: None,
 			selected: HashSet::new(),
 			clipboard: None,
+			root: false,
 		}
+	}
+
+	pub fn set_root(&mut self, root: bool, cx: &mut Context<Self>) {
+		self.root = root;
+		if !root && !in_storage(&self.path) {
+			self.open(STORAGE_ROOT.to_owned(), cx);
+		}
+		cx.notify();
+	}
+
+	/// Changes are only made inside `/sdcard`.
+	fn writable(&self) -> bool {
+		in_storage(&self.path)
+	}
+
+	fn top(&self) -> &'static str {
+		if self.root { "/" } else { STORAGE_ROOT }
 	}
 
 	pub fn set_serial(&mut self, serial: Option<String>, cx: &mut Context<Self>) {
@@ -173,6 +193,7 @@ impl FilesView {
 	fn push(&self, local: Vec<PathBuf>) {
 		if let Some(serial) = self.serial.clone()
 			&& !local.is_empty()
+			&& self.writable()
 		{
 			self.engine.send(Command::PushFiles {
 				serial,
@@ -295,9 +316,10 @@ impl FilesView {
 
 	fn breadcrumbs(&self, cx: &mut Context<Self>) -> impl IntoElement {
 		let theme = cx.theme();
-		let relative = self.path.strip_prefix(STORAGE_ROOT).unwrap_or_default();
-		let mut crumbs = vec![(STORAGE_ROOT.to_owned(), STORAGE_ROOT.to_owned())];
-		let mut current = STORAGE_ROOT.to_owned();
+		let top = self.top();
+		let relative = self.path.strip_prefix(top).unwrap_or_default();
+		let mut crumbs = vec![(top.to_owned(), top.to_owned())];
+		let mut current = top.to_owned();
 		for part in relative.split('/').filter(|p| !p.is_empty()) {
 			current = join(&current, part);
 			crumbs.push((part.to_owned(), current.clone()));
@@ -315,7 +337,9 @@ impl FilesView {
 				h_flex()
 					.gap_1()
 					.flex_shrink_0()
-					.when(ix > 0, |d| d.child(div().text_color(separator).child("/")))
+					.when(ix > 0 && !(ix == 1 && top == "/"), |d| {
+						d.child(div().text_color(separator).child("/"))
+					})
 					.child(
 						Button::new(("crumb", ix))
 							.label(label)
@@ -330,10 +354,15 @@ impl FilesView {
 	}
 
 	fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-		let parent = (self.path != STORAGE_ROOT)
-			.then(|| self.path.rsplit_once('/').map(|(p, _)| p.to_owned()))
+		let parent = (self.path != self.top())
+			.then(|| {
+				self.path
+					.rsplit_once('/')
+					.map(|(p, _)| if p.is_empty() { "/" } else { p }.to_owned())
+			})
 			.flatten();
 		let has_selection = !self.selected.is_empty();
+		let writable = self.writable();
 		h_flex()
 			.gap_2()
 			.px_5()
@@ -370,7 +399,7 @@ impl FilesView {
 					.ghost()
 					.small()
 					.tooltip(t!("files.copy_hint"))
-					.disabled(!has_selection)
+					.disabled(!has_selection || !writable)
 					.on_click(cx.listener(|this, _, _, cx| this.pick_up(true, cx))),
 			)
 			.child(
@@ -379,7 +408,7 @@ impl FilesView {
 					.ghost()
 					.small()
 					.tooltip(t!("files.cut_hint"))
-					.disabled(!has_selection)
+					.disabled(!has_selection || !writable)
 					.on_click(cx.listener(|this, _, _, cx| this.pick_up(false, cx))),
 			)
 			.children(self.clipboard.as_ref().map(|clipboard| {
@@ -397,6 +426,7 @@ impl FilesView {
 							.outline()
 							.small()
 							.tooltip(tip)
+							.disabled(!writable)
 							.on_click(cx.listener(|this, _, _, cx| this.paste(cx))),
 					)
 					.child(
@@ -416,7 +446,7 @@ impl FilesView {
 					.label(t!("files.rename"))
 					.outline()
 					.small()
-					.disabled(self.selected.len() != 1)
+					.disabled(self.selected.len() != 1 || !writable)
 					.on_click(cx.listener(|this, _, window, cx| this.rename(window, cx))),
 			)
 			.child(
@@ -425,7 +455,7 @@ impl FilesView {
 					.label(t!("common.delete"))
 					.outline()
 					.small()
-					.disabled(!has_selection)
+					.disabled(!has_selection || !writable)
 					.on_click(cx.listener(|this, _, window, cx| this.delete(window, cx))),
 			)
 			.child(
@@ -447,6 +477,7 @@ impl FilesView {
 					.label(t!("files.new_folder"))
 					.outline()
 					.small()
+					.disabled(!writable)
 					.on_click(cx.listener(|this, _, window, cx| this.new_folder(window, cx))),
 			)
 			.child(
@@ -454,6 +485,7 @@ impl FilesView {
 					.label(t!("files.push_folder"))
 					.outline()
 					.small()
+					.disabled(!writable)
 					.on_click(cx.listener(|this, _, _, cx| this.pick_and_push(true, cx))),
 			)
 			.child(
@@ -462,6 +494,7 @@ impl FilesView {
 					.label(t!("files.push_files"))
 					.primary()
 					.small()
+					.disabled(!writable)
 					.tooltip(t!("files.push_hint"))
 					.on_click(cx.listener(|this, _, _, cx| this.pick_and_push(false, cx))),
 			)
@@ -641,7 +674,7 @@ fn file_menu(
 	let Some(entity) = view.upgrade() else {
 		return menu;
 	};
-	let (single, can_paste, dir) = entity.update(cx, |this, cx| {
+	let (single, can_paste, dir, writable) = entity.update(cx, |this, cx| {
 		if !this.selected.contains(name) {
 			this.selected.clear();
 			this.selected.insert(name.to_owned());
@@ -651,6 +684,7 @@ fn file_menu(
 			this.selected.len() == 1,
 			this.clipboard.is_some(),
 			join(&this.path, name),
+			this.writable(),
 		)
 	});
 	let action = |label: SharedString, f: FileAction| {
@@ -669,39 +703,42 @@ fn file_menu(
 	} else {
 		menu
 	};
-	menu.item(action(
+	let menu = menu.item(action(
 		t!("files.pull").into(),
 		Rc::new(|this, _, cx| {
 			let paths = this.selected_paths();
 			this.pull(paths, cx)
 		}),
-	))
-	.separator()
-	.item(action(
-		t!("files.copy").into(),
-		Rc::new(|this, _, cx| this.pick_up(true, cx)),
-	))
-	.item(action(
-		t!("files.cut").into(),
-		Rc::new(|this, _, cx| this.pick_up(false, cx)),
-	))
-	.when(can_paste, |menu| {
-		menu.item(action(
-			t!("files.paste").into(),
-			Rc::new(|this, _, cx| this.paste(cx)),
+	));
+	if !writable {
+		return menu;
+	}
+	menu.separator()
+		.item(action(
+			t!("files.copy").into(),
+			Rc::new(|this, _, cx| this.pick_up(true, cx)),
 		))
-	})
-	.separator()
-	.when(single, |menu| {
-		menu.item(action(
-			t!("files.rename").into(),
-			Rc::new(|this, window, cx| this.rename(window, cx)),
+		.item(action(
+			t!("files.cut").into(),
+			Rc::new(|this, _, cx| this.pick_up(false, cx)),
 		))
-	})
-	.item(action(
-		t!("common.delete").into(),
-		Rc::new(|this, window, cx| this.delete(window, cx)),
-	))
+		.when(can_paste, |menu| {
+			menu.item(action(
+				t!("files.paste").into(),
+				Rc::new(|this, _, cx| this.paste(cx)),
+			))
+		})
+		.separator()
+		.when(single, |menu| {
+			menu.item(action(
+				t!("files.rename").into(),
+				Rc::new(|this, window, cx| this.rename(window, cx)),
+			))
+		})
+		.item(action(
+			t!("common.delete").into(),
+			Rc::new(|this, window, cx| this.delete(window, cx)),
+		))
 }
 
 impl Render for FilesView {
@@ -734,6 +771,16 @@ impl Render for FilesView {
 				cx.stop_propagation();
 			}))
 			.child(self.toolbar(cx))
+			.when(!self.writable(), |d| {
+				d.child(
+					div()
+						.px_5()
+						.pb_2()
+						.text_sm()
+						.text_color(cx.theme().muted_foreground)
+						.child(t!("files.read_only").into_owned()),
+				)
+			})
 			.child(self.header_row(cx))
 			.child(body)
 	}
