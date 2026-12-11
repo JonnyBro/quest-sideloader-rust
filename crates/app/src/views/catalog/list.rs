@@ -112,6 +112,11 @@ impl CatalogView {
 			return Vec::new();
 		};
 		let theme = cx.theme().clone();
+		let favorite = |pos: usize| {
+			self.rows
+				.get(pos)
+				.is_some_and(|&i| self.favorites.contains(&catalog.games[i].package))
+		};
 		range
 			.filter_map(|pos| self.rows.get(pos).map(|&index| (pos, index)))
 			.map(|(pos, index)| {
@@ -135,14 +140,32 @@ impl CatalogView {
 				table_row(("game", pos), ROW_HEIGHT, &theme)
 					.when(selected, |r| r.bg(theme.list_active))
 					// An overlay, since a border of the row itself would shift the columns.
-					.when(self.favorites.contains(&game.package), |r| {
+					.when(favorite(pos), |r| {
+						let (joins_above, joins_below) =
+							(favorite(pos.wrapping_sub(1)), favorite(pos + 1));
 						r.child(
 							div()
 								.absolute()
-								.inset_0()
-								.border_1()
+								.top_0()
+								.bottom(px(-1.))
+								.left(px(4.))
+								.right(px(4.))
+								.border_l_1()
+								.border_r_1()
+								.when(!joins_above, |d| d.border_t_1().rounded_t(theme.radius))
+								.when(!joins_below, |d| d.border_b_1().rounded_b(theme.radius))
 								.border_color(theme.warning)
-								.rounded(theme.radius),
+								.when(joins_below, |d| {
+									d.child(
+										div()
+											.absolute()
+											.left_0()
+											.right_0()
+											.bottom_0()
+											.h(px(1.))
+											.bg(theme.warning),
+									)
+								}),
 						)
 					})
 					.on_click(cx.listener(move |this, _, _, cx| this.toggle(index, cx)))
