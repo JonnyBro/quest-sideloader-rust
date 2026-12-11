@@ -239,6 +239,10 @@ files.push_hint:
   en: "Copies files into the open folder. You can also drag them onto this list."
   ru: "Копирует файлы в открытую папку. Их можно и просто перетащить на этот список."
   uk: "Копіює файли у відкриту теку. Їх можна й просто перетягнути на цей список."
+files.back_to_storage:
+  en: "Back to /sdcard"
+  ru: "Вернуться в /sdcard"
+  uk: "Повернутися до /sdcard"
 files.read_only:
   en: "Outside /sdcard, files can only be viewed and downloaded."
   ru: "За пределами /sdcard файлы можно только смотреть и скачивать."
@@ -499,6 +503,38 @@ hs.performance:
   en: "Performance"
   ru: "Производительность"
   uk: "Продуктивність"
+hs.quick_actions:
+  en: "Quick actions"
+  ru: "Быстрые действия"
+  uk: "Швидкі дії"
+hs.reset_tweaks:
+  en: "Reset all"
+  ru: "Сбросить все"
+  uk: "Скинути все"
+hs.reset_tweaks_hint:
+  en: "Return every performance setting to the headset default"
+  ru: "Вернуть все настройки производительности к значениям шлема по умолчанию"
+  uk: "Повернути всі налаштування продуктивності до типових значень шолома"
+hs.group_connection:
+  en: "Connection"
+  ru: "Подключение"
+  uk: "Підключення"
+hs.group_screen:
+  en: "Screen"
+  ru: "Экран"
+  uk: "Екран"
+hs.group_system:
+  en: "System"
+  ru: "Система"
+  uk: "Система"
+hs.group_power:
+  en: "Power"
+  ru: "Питание"
+  uk: "Живлення"
+hs.free_space:
+  en: "%{size} free"
+  ru: "свободно %{size}"
+  uk: "вільно %{size}"
 hs.refresh_rate:
   en: "Refresh rate"
   ru: "Частота обновления"
@@ -811,6 +847,10 @@ app.no_headset:
   en: "No headset to install on: connect one or select it in Devices"
   ru: "Некуда устанавливать: подключите шлем или выберите его в Устройствах"
   uk: "Немає куди встановлювати: підключіть шолом або виберіть його в Пристроях"
+app.see_log:
+  en: "%{text}... (more in the log)"
+  ru: "%{text}... (подробнее в логе)"
+  uk: "%{text}... (докладніше в журналі)"
 app.task_failed:
   en: "Failed: %{title}"
   ru: "Ошибка: %{title}"

@@ -600,7 +600,10 @@ impl SettingsView {
 						Notification::success(t!("set.desktop_added").into_owned())
 					}
 					Ok(()) => Notification::info(t!("set.desktop_removed").into_owned()),
-					Err(e) => Notification::error(e),
+					Err(e) => {
+						tracing::warn!("{e}");
+						Notification::error(e)
+					}
 				};
 				window.push_notification(note, cx);
 				cx.notify();

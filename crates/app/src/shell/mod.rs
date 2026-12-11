@@ -234,6 +234,7 @@ impl Shell {
 					text.push(' ');
 					text.push_str(&t!("app.settings_kept", path = kept.display()));
 				}
+				tracing::warn!("{text}");
 				this.notify(Notification::error(text), window, cx);
 			});
 		}

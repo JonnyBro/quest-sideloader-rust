@@ -81,7 +81,7 @@ pub struct DeviceDetails {
 pub struct RootInfo {
 	/// `None` when there is an `su` but no `magisk` binary.
 	pub magisk: Option<String>,
-	/// `su` already worked this session; the app doesn't ask just to show this.
+	/// Root is on in the settings and `su` works on this headset.
 	pub granted: bool,
 }
 
@@ -641,6 +641,10 @@ impl Device {
 			self.shell(ROOT_PROBE),
 		);
 		let disabled = disabled.ok();
+		let root = root.ok().and_then(|r| parse_root(&r.stdout));
+		// Checked on every refresh: a refusal isn't cached, so this headset's
+		// current answer is what the files view goes by.
+		let granted = root.is_some() && self.has_root().await;
 		let blocked = |what: Blockable| {
 			disabled
 				.as_deref()
@@ -689,13 +693,7 @@ impl Device {
 				.ok()
 				.map(|c| parse_controllers(&c.stdout))
 				.unwrap_or_default(),
-			root: root
-				.ok()
-				.and_then(|r| parse_root(&r.stdout))
-				.map(|magisk| RootInfo {
-					magisk,
-					granted: self.root_known(),
-				}),
+			root: root.map(|magisk| RootInfo { magisk, granted }),
 		})
 	}
 

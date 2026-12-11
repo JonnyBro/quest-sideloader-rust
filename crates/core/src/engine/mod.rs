@@ -49,6 +49,12 @@ pub(crate) struct EventSink {
 
 impl EventSink {
 	pub(crate) fn emit(&self, event: Event) {
+		// The pop-up goes away, so the log keeps the text.
+		match &event {
+			Event::Notice(text) => tracing::info!("{text}"),
+			Event::Error(text) => tracing::warn!("{text}"),
+			_ => {}
+		}
 		if self.tx.send(event).is_ok() {
 			(self.notify)();
 		}
