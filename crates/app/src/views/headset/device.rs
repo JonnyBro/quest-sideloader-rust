@@ -338,7 +338,7 @@ impl HeadsetView {
 					.py_1()
 					.child(
 						div()
-							.w(px(170.))
+							.w(px(150.))
 							.flex_shrink_0()
 							.text_color(theme.muted_foreground)
 							.child(label),
@@ -384,9 +384,9 @@ impl HeadsetView {
 			.gap_4()
 			.flex_wrap()
 			.items_start()
-			// Both columns are paddingless wrappers: flex grows from a zero basis plus
-			// padding, so a padded card here would come out wider than the other column.
-			.child(v_flex().flex_1().min_w(px(380.)).child(card(
+			// Columns are paddingless wrappers: flex grows from a zero basis plus
+			// padding, so a padded card here would come out wider than the others.
+			.child(v_flex().flex_1().min_w(px(340.)).child(card(
 				t!("hs.sec_system").into(),
 				fact_rows(system),
 				&theme,
@@ -395,7 +395,7 @@ impl HeadsetView {
 				v_flex()
 					.gap_4()
 					.flex_1()
-					.min_w(px(380.))
+					.min_w(px(340.))
 					.when(!power.is_empty(), |d| {
 						d.child(card(t!("hs.sec_power").into(), fact_rows(power), &theme))
 					})
@@ -403,16 +403,26 @@ impl HeadsetView {
 						t!("hs.sec_controllers").into(),
 						controller_rows,
 						&theme,
-					))
-					.when(!network.is_empty(), |d| {
-						d.child(card(
-							t!("hs.sec_network").into(),
-							fact_rows(network),
-							&theme,
-						))
-					}),
-			);
+					)),
+			)
+			.when(!network.is_empty(), |d| {
+				d.child(v_flex().flex_1().min_w(px(340.)).child(card(
+					t!("hs.sec_network").into(),
+					fact_rows(network),
+					&theme,
+				)))
+			});
 
+		div()
+			.size_full()
+			.overflow_y_scrollbar()
+			.child(div().p_5().child(info_cards))
+			.into_any_element()
+	}
+
+	pub(super) fn tools_section(&self, cx: &mut Context<Self>) -> AnyElement {
+		let theme = cx.theme().clone();
+		let details = self.device_details();
 		let has_wifi = details.is_some_and(|d| d.wifi_ip.is_some());
 		let mtp = details.and_then(|d| d.mtp);
 		let block_button = |what: Blockable| {
@@ -447,7 +457,7 @@ impl HeadsetView {
 					});
 				}))
 		};
-		let tools = h_flex()
+		let connection = h_flex()
 			.gap_2()
 			.flex_wrap()
 			.child(
@@ -483,7 +493,10 @@ impl HeadsetView {
 						}
 						cx.notify();
 					})),
-			)
+			);
+		let screen = h_flex()
+			.gap_2()
+			.flex_wrap()
 			.child(
 				Button::new("screenshot")
 					.label(t!("hs.screenshot"))
@@ -496,12 +509,37 @@ impl HeadsetView {
 				quest_sideloader_core::scrcpy::path()
 					.is_some()
 					.then(|| self.mirror_menu()),
-			)
+			);
+		let system = h_flex()
+			.gap_2()
+			.flex_wrap()
 			.child(block_button(Blockable::OsUpdates))
 			.child(block_button(Blockable::Store))
 			.child(self.proximity_menu())
-			.child(self.app_safety_menu())
-			.child(self.reboot_menu());
+			.child(self.app_safety_menu());
+		let group = |label: Cow<'static, str>, buttons: Div| {
+			h_flex()
+				.gap_4()
+				.items_start()
+				.child(
+					div()
+						.w(px(110.))
+						.flex_shrink_0()
+						.pt_1()
+						.text_color(theme.muted_foreground)
+						.child(label.into_owned()),
+				)
+				.child(buttons.flex_1().min_w_0())
+		};
+		let tools = v_flex()
+			.gap_3()
+			.child(group(t!("hs.group_connection"), connection))
+			.child(group(t!("hs.group_screen"), screen))
+			.child(group(t!("hs.group_system"), system))
+			.child(group(
+				t!("hs.group_power"),
+				h_flex().gap_2().child(self.reboot_menu()),
+			));
 
 		let current = |tweak: Tweak| -> Option<String> {
 			let d = details?;
@@ -513,7 +551,7 @@ impl HeadsetView {
 				Tweak::Foveation => d.foveation.clone(),
 			}
 		};
-		let tweaks = h_flex().gap_4().flex_wrap().children(
+		let tweaks = v_flex().gap_2().children(
 			[
 				(Tweak::RefreshRate, t!("hs.refresh_rate")),
 				(Tweak::CpuLevel, t!("hs.cpu_level")),
@@ -524,9 +562,11 @@ impl HeadsetView {
 			.into_iter()
 			.map(|(tweak, label)| {
 				h_flex()
-					.gap_2()
+					.gap_4()
 					.child(
 						div()
+							.w(px(170.))
+							.flex_shrink_0()
 							.text_color(theme.muted_foreground)
 							.child(label.into_owned()),
 					)
@@ -546,35 +586,60 @@ impl HeadsetView {
 			}),
 		);
 
-		v_flex()
+		let changed: Vec<Tweak> = [
+			Tweak::RefreshRate,
+			Tweak::CpuLevel,
+			Tweak::GpuLevel,
+			Tweak::TextureSize,
+			Tweak::Foveation,
+		]
+		.into_iter()
+		.filter(|&tweak| current(tweak).is_some_and(|v| !v.is_empty()))
+		.collect();
+		let reset = Button::new("reset-tweaks")
+			.label(t!("hs.reset_tweaks"))
+			.outline()
+			.small()
+			.disabled(changed.is_empty())
+			.tooltip(t!("hs.reset_tweaks_hint"))
+			.on_click(cx.listener(move |this, _, _, _| {
+				for &tweak in &changed {
+					this.send(|serial| Command::SetTweak {
+						serial,
+						tweak,
+						value: String::new(),
+					});
+				}
+			}));
+
+		div()
 			.size_full()
+			.overflow_y_scrollbar()
 			.child(
-				div().px_5().pt_5().pb_4().child(
-					h_flex()
-						.gap_4()
-						.flex_wrap()
-						.items_stretch()
-						.child(
-							card(t!("hs.tools").into(), tools, &theme)
+				v_flex()
+					.gap_4()
+					.p_5()
+					.child(
+						h_flex()
+							.gap_4()
+							.flex_wrap()
+							.items_start()
+							.child(
+								card(t!("hs.quick_actions").into(), tools, &theme)
+									.flex_1()
+									.min_w(px(420.)),
+							)
+							.child(
+								card(
+									t!("hs.performance").into(),
+									v_flex().gap_3().child(tweaks).child(h_flex().child(reset)),
+									&theme,
+								)
 								.flex_1()
 								.min_w(px(380.)),
-						)
-						.child(
-							card(t!("hs.performance").into(), tweaks, &theme)
-								.flex_1()
-								.min_w(px(380.)),
-						),
-				),
-			)
-			.child(
-				div().flex_1().min_h_0().overflow_y_scrollbar().child(
-					v_flex()
-						.gap_4()
-						.px_5()
-						.pb_5()
-						.child(info_cards)
-						.child(self.leftovers_card(cx)),
-				),
+							),
+					)
+					.child(self.leftovers_card(cx)),
 			)
 			.into_any_element()
 	}

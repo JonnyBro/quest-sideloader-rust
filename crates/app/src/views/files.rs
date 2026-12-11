@@ -745,6 +745,28 @@ impl Render for FilesView {
 	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let body = match &self.entries {
 			None => centered(t!("files.loading").into_owned(), cx),
+			Some(Err(e)) if !in_storage(&self.path) => v_flex()
+				.size_full()
+				.items_center()
+				.justify_center()
+				.gap_3()
+				.child(
+					div()
+						.max_w(px(560.))
+						.text_center()
+						.text_color(cx.theme().muted_foreground)
+						.child(e.clone()),
+				)
+				.child(
+					Button::new("files-home")
+						.label(t!("files.back_to_storage"))
+						.outline()
+						.small()
+						.on_click(
+							cx.listener(|this, _, _, cx| this.open(STORAGE_ROOT.to_owned(), cx)),
+						),
+				)
+				.into_any_element(),
 			Some(Err(e)) => centered(e.clone(), cx),
 			Some(Ok(entries)) if entries.is_empty() => centered(t!("files.empty").into_owned(), cx),
 			Some(Ok(entries)) => ScrollList::new(

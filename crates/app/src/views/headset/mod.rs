@@ -3,6 +3,7 @@ mod backups;
 mod device;
 
 use rust_i18n::t;
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -78,6 +79,7 @@ impl Sort {
 enum Section {
 	Apps,
 	Device,
+	Tools,
 	Backups,
 	Files,
 }
@@ -126,6 +128,8 @@ pub struct HeadsetView {
 	leftovers: Option<Result<Vec<Leftover>, String>>,
 	searching_leftovers: bool,
 	files: Entity<FilesView>,
+	/// Root is on in the settings; the files view also needs it to work here.
+	root_allowed: bool,
 	_filter_changes: Subscription,
 }
 
@@ -165,6 +169,7 @@ impl HeadsetView {
 			leftovers: None,
 			searching_leftovers: false,
 			files,
+			root_allowed: false,
 			_filter_changes: subscription,
 		}
 	}
@@ -222,7 +227,17 @@ impl HeadsetView {
 		cx.notify();
 	}
 
-	pub fn set_root(&mut self, root: bool, cx: &mut Context<Self>) {
+	pub fn set_root(&mut self, allowed: bool, cx: &mut Context<Self>) {
+		self.root_allowed = allowed;
+		self.sync_files_root(cx);
+	}
+
+	fn sync_files_root(&mut self, cx: &mut Context<Self>) {
+		let root = self.root_allowed
+			&& self
+				.device_details()
+				.and_then(|d| d.root.as_ref())
+				.is_some_and(|r| r.granted);
 		self.files.update(cx, |f, cx| f.set_root(root, cx));
 	}
 
@@ -253,6 +268,7 @@ impl HeadsetView {
 	pub fn set_details(&mut self, serial: &str, details: Details, cx: &mut Context<Self>) {
 		if self.serial.as_deref() == Some(serial) {
 			self.details = Some(details);
+			self.sync_files_root(cx);
 			cx.notify();
 		}
 	}
@@ -437,6 +453,43 @@ impl HeadsetView {
 							.child(text),
 					)
 			});
+		let details = self.device_details();
+		// (id, text, what it is)
+		let mut status: Vec<(&'static str, String, String)> = Vec::new();
+		if let Some(b) = info.and_then(|i| i.battery) {
+			let mut text = format!("{}%", b.level);
+			if b.charging {
+				text.push_str(&format!(", {}", t!("hs.charging")));
+			}
+			status.push(("hs-battery", text, t!("hs.battery").into_owned()));
+		}
+		if let Some(s) = info.and_then(|i| i.storage) {
+			status.push((
+				"hs-storage",
+				t!("hs.free_space", size = format_bytes(s.free_bytes)).into_owned(),
+				t!("hs.storage").into_owned(),
+			));
+		}
+		if let Some(temp) = details.and_then(|d| d.soc_temperature) {
+			status.push((
+				"hs-temp",
+				format!("{temp:.0} °C"),
+				t!("hs.soc_temp").into_owned(),
+			));
+		}
+		let status = status.into_iter().map(|(id, text, tip)| {
+			div()
+				.id(id)
+				.px_2()
+				.py_0p5()
+				.rounded(theme.radius)
+				.border_1()
+				.border_color(theme.border)
+				.text_sm()
+				.text_color(theme.muted_foreground)
+				.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+				.child(text)
+		});
 		let apps = info.map_or(0, |i| i.packages.len());
 		let section = self.section;
 		v_flex()
@@ -461,6 +514,7 @@ impl HeadsetView {
 									.children(parts),
 							),
 					)
+					.child(h_flex().gap_2().flex_shrink_0().children(status))
 					.child(
 						Button::new("refresh")
 							.icon(Icon::from(AppIcon::Refresh))
@@ -477,11 +531,13 @@ impl HeadsetView {
 					.selected_index(match section {
 						Section::Apps => 0,
 						Section::Device => 1,
-						Section::Backups => 2,
-						Section::Files => 3,
+						Section::Tools => 2,
+						Section::Backups => 3,
+						Section::Files => 4,
 					})
 					.child(Tab::new().label(format!("{} {apps}", t!("hs.tab_apps"))))
 					.child(Tab::new().label(t!("hs.tab_device").into_owned()))
+					.child(Tab::new().label(t!("hs.tools").into_owned()))
 					.child(Tab::new().label(format!(
 						"{} {}",
 						t!("hs.tab_backups"),
@@ -492,7 +548,8 @@ impl HeadsetView {
 						this.section = match ix {
 							0 => Section::Apps,
 							1 => Section::Device,
-							2 => Section::Backups,
+							2 => Section::Tools,
+							3 => Section::Backups,
 							_ => Section::Files,
 						};
 						cx.notify();
@@ -521,6 +578,7 @@ impl Render for HeadsetView {
 				self.apps_section(cx)
 			}
 			Section::Device => self.device_section(cx),
+			Section::Tools => self.tools_section(cx),
 			Section::Backups => {
 				let fit = fit_columns(
 					content_width(window, 0.),

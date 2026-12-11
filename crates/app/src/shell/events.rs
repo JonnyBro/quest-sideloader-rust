@@ -37,7 +37,8 @@ impl Shell {
 			}
 			Event::SettingsSaveFailed(text) => {
 				self.settings_view.update(cx, |s, cx| s.save_failed(cx));
-				self.notify(Notification::error(text), window, cx)
+				tracing::warn!("{text}");
+				self.notify(Notification::error(brief(&text)), window, cx)
 			}
 			Event::AdbStatus(status) => {
 				match &status {
@@ -116,7 +117,10 @@ impl Shell {
 					self.infos.insert(serial, info);
 					self.update_installed(cx);
 				}
-				Err(e) => self.notify(Notification::error(e), window, cx),
+				Err(e) => {
+					tracing::warn!("{e}");
+					self.notify(Notification::error(brief(&e)), window, cx)
+				}
 			},
 			Event::MdnsServices(result) => {
 				let connected = self.device_serials();
@@ -201,8 +205,8 @@ impl Shell {
 					.update(cx, |d, cx| d.set_releases(releases, cx));
 			}
 			Event::TaskUpdated(task) => self.on_task(task, window, cx),
-			Event::Notice(text) => self.notify(Notification::info(text), window, cx),
-			Event::Error(text) => self.notify(Notification::error(text), window, cx),
+			Event::Notice(text) => self.notify(Notification::info(brief(&text)), window, cx),
+			Event::Error(text) => self.notify(Notification::error(brief(&text)), window, cx),
 		}
 	}
 
@@ -446,4 +450,20 @@ impl Shell {
 			}
 		}
 	}
+}
+
+/// The first line, cut short; the engine already wrote the whole text to the log.
+fn brief(text: &str) -> String {
+	const MAX: usize = 180;
+	let line = text
+		.lines()
+		.map(str::trim)
+		.find(|l| !l.is_empty())
+		.unwrap_or_default();
+	let multiline = text.trim().lines().nth(1).is_some();
+	if line.chars().count() <= MAX && !multiline {
+		return line.to_owned();
+	}
+	let short: String = line.chars().take(MAX).collect();
+	t!("app.see_log", text = short.trim_end()).into_owned()
 }
