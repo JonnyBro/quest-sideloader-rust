@@ -147,6 +147,18 @@ up.uploading:
   en: "Uploading to the mirror"
   ru: "Отправка на зеркало"
   uk: "Надсилання на дзеркало"
+hs.back_up_all_title:
+  en: "Back up saves of %{n} apps"
+  ru: "Бэкап сохранений приложений: %{n}"
+  uk: "Резервна копія збережень застосунків: %{n}"
+hs.back_up_all_stage:
+  en: "%{n} of %{total}: %{name}"
+  ru: "%{n} из %{total}: %{name}"
+  uk: "%{n} з %{total}: %{name}"
+hs.backed_up_all:
+  en: "Backed up: %{saved}, nothing to save: %{empty}, failed: %{failed}"
+  ru: "Сохранено: %{saved}, нечего сохранять: %{empty}, с ошибкой: %{failed}"
+  uk: "Збережено: %{saved}, нічого зберігати: %{empty}, з помилкою: %{failed}"
 hs.back_up_title:
   en: "Back up %{name}"
   ru: "Бэкап %{name}"

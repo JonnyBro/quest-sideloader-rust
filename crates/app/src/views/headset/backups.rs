@@ -43,10 +43,62 @@ impl HeadsetView {
 			})
 	}
 
+	/// Third-party apps, system ones aside, with the names the list shows.
+	fn apps_to_back_up(&self) -> Vec<AppInfo> {
+		let Some(info) = &self.info else {
+			return Vec::new();
+		};
+		info.packages
+			.iter()
+			.filter(|p| !is_system(&p.name))
+			.map(|p| AppInfo {
+				package: p.name.clone(),
+				name: self
+					.names
+					.get(&p.name)
+					.or_else(|| self.labels.get(&p.name))
+					.cloned()
+					.unwrap_or_else(|| p.name.clone()),
+				version_code: p.version_code,
+			})
+			.collect()
+	}
+
+	fn backups_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+		let apps = self.apps_to_back_up();
+		h_flex()
+			.px_5()
+			.py_3()
+			.gap_3()
+			.child(
+				Button::new("back-up-all")
+					.icon(Icon::from(AppIcon::Downloads))
+					.label(t!("hs.back_up_all", n = apps.len()))
+					.outline()
+					.small()
+					.disabled(apps.is_empty() || self.serial.is_none())
+					.tooltip(t!("hs.back_up_all_hint"))
+					.on_click(cx.listener(move |this, _, _, _| {
+						let apps = apps.clone();
+						this.send(|serial| Command::BackUpAll { serial, apps });
+					})),
+			)
+			.into_any_element()
+	}
+
 	pub(super) fn backups_section(&self, cx: &mut Context<Self>) -> AnyElement {
 		if self.backups.is_empty() {
-			return centered(t!("hs.no_backups").into_owned(), cx);
+			return v_flex()
+				.size_full()
+				.child(self.backups_toolbar(cx))
+				.child(
+					div()
+						.flex_1()
+						.child(centered(t!("hs.no_backups").into_owned(), cx)),
+				)
+				.into_any_element();
 		}
+		let toolbar = self.backups_toolbar(cx);
 		let theme = cx.theme().clone();
 		let c = self.backup_cols;
 		let header = column_header(cx)
@@ -190,7 +242,7 @@ impl HeadsetView {
 		});
 		v_flex()
 			.size_full()
-			.pt_2()
+			.child(toolbar)
 			.child(header)
 			.child(div().flex_1().overflow_y_scrollbar().children(rows))
 			.into_any_element()
