@@ -31,15 +31,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::theme::Mono;
 use crate::widgets::{
-	centered, column_header, content_width, fit_columns, format_date, soft_tag, table_row,
-	update_tip, with_scrollbar, with_tip,
+	EdgeDrag, centered, column_header, content_width, edge_handle, fit_columns, format_date,
+	soft_tag, table_row, update_tip, with_scrollbar, with_tip,
 };
+use gpui_kit::component::resizable::HandleEdge;
 
 const ROW_HEIGHT: f32 = 52.;
 const COVER: (f32, f32) = (80., 45.);
 const CARD_WIDTH: f32 = 220.;
 const CARD_GAP: f32 = 12.;
 const DETAILS_WIDTH: f32 = 380.;
+const DETAILS_WIDTHS: (f32, f32) = (280., 800.);
 const VERSION_W: f32 = 110.;
 const INSTALLED_W: f32 = 120.;
 const SIZE_W: f32 = 100.;
@@ -126,6 +128,7 @@ pub struct CatalogPrefs {
 	pub layout: Layout,
 	/// Games the mirror marks `(18+)`; installed ones are shown either way.
 	pub show_adult: bool,
+	pub details_width: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,6 +204,7 @@ pub struct CatalogView {
 	descending: bool,
 	layout: Layout,
 	show_adult: bool,
+	details_width: f32,
 	favorites: HashSet<String>,
 	hidden: HashSet<String>,
 	show_hidden: bool,
@@ -256,6 +260,7 @@ impl CatalogView {
 			descending: false,
 			layout: Layout::List,
 			show_adult: false,
+			details_width: DETAILS_WIDTH,
 			favorites: HashSet::new(),
 			hidden: HashSet::new(),
 			show_hidden: false,
@@ -280,6 +285,10 @@ impl CatalogView {
 		self.filter = prefs.filter;
 		self.layout = prefs.layout;
 		self.show_adult = prefs.show_adult;
+		self.details_width = prefs
+			.details_width
+			.unwrap_or(DETAILS_WIDTH)
+			.clamp(DETAILS_WIDTHS.0, DETAILS_WIDTHS.1);
 	}
 
 	pub fn prefs(&self) -> CatalogPrefs {
@@ -289,6 +298,7 @@ impl CatalogView {
 			filter: self.filter,
 			layout: self.layout,
 			show_adult: self.show_adult,
+			details_width: Some(self.details_width),
 		}
 	}
 
@@ -944,7 +954,7 @@ impl Render for CatalogView {
 		}
 		self.refresh_rows(cx);
 		let beside = if self.selected.is_some() {
-			DETAILS_WIDTH
+			self.details_width
 		} else {
 			0.
 		};
@@ -1000,10 +1010,18 @@ impl Render for CatalogView {
 			.children(self.contribute_banner(cx))
 			.child(
 				h_flex()
+					.id("catalog-split")
 					.flex_1()
 					.min_h_0()
 					.border_t_1()
 					.border_color(cx.theme().border)
+					.on_drag_move(cx.listener(|this, e: &DragMoveEvent<EdgeDrag>, _, cx| {
+						if e.drag(cx).0 == "details-edge" {
+							let width = (e.bounds.right() - e.event.position.x).as_f32();
+							this.details_width = width.clamp(DETAILS_WIDTHS.0, DETAILS_WIDTHS.1);
+							cx.notify();
+						}
+					}))
 					.child(div().flex_1().min_w_0().h_full().child(body))
 					.children(details),
 			)

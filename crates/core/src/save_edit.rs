@@ -54,7 +54,8 @@ impl SaveFile {
 		.unwrap_or(&self.path)
 	}
 
-	fn private(&self) -> bool {
+	/// In the app's own folder, which needs root or `run-as`.
+	pub fn private(&self) -> bool {
 		self.path.starts_with("/data/data/")
 	}
 }
@@ -99,7 +100,8 @@ fn parse(text: &str) -> Vec<SaveFile> {
 	text.lines()
 		.filter_map(|line| {
 			let (size, path) = line.split_once(' ')?;
-			let extension = path.rsplit_once('.')?.1.to_ascii_lowercase();
+			let inner = path.strip_suffix(".gz").unwrap_or(path);
+			let extension = inner.rsplit_once('.')?.1.to_ascii_lowercase();
 			let wanted = TEXT_EXTENSIONS.contains(&extension.as_str())
 				&& !SKIPPED.iter().any(|s| path.contains(s));
 			let size = size.parse().ok()?;
@@ -126,7 +128,7 @@ fn checked(package: &str, path: &str) -> Result<(), AdbError> {
 
 async fn read_raw(device: &Device, package: &str, path: &str) -> Result<String, AdbError> {
 	checked(package, path)?;
-	let cat = format!("cat {}", shell_words::quote(path));
+	let cat = crate::adb::browse::cat_text(path);
 	let command = if path.starts_with("/data/data/") {
 		private_access(device, package)
 			.await
@@ -155,15 +157,23 @@ pub async fn write(device: &Device, package: &str, path: &str, text: &str) -> Re
 	checked(package, path)?;
 	let _ = device.force_stop(package).await;
 	let local = std::env::temp_dir().join(format!("qsr-edit-{}.txt", std::process::id()));
-	tokio::fs::write(&local, text)
+	let bytes = crate::adb::browse::file_bytes(path, text).map_err(|source| AdbError::LocalIo {
+		path: local.clone(),
+		source,
+	})?;
+	tokio::fs::write(&local, bytes)
 		.await
 		.map_err(|source| AdbError::LocalIo {
 			path: local.clone(),
 			source,
 		})?;
 	let result = async {
+		// The game's own file, written into in place: it keeps its owner.
 		if !path.starts_with("/data/data/") {
-			return device.push(&local, path, &|_| {}).await;
+			return match device.overwrite(&local, path).await {
+				Ok(()) => Ok(()),
+				Err(_) => device.push(&local, path, &|_| {}).await,
+			};
 		}
 		device.push(&local, STAGED, &|_| {}).await?;
 		let f = shell_words::quote(path);
@@ -211,9 +221,12 @@ mod tests {
 		let text = "120 /data/data/com.a/shared_prefs/com.a.v2.playerprefs.xml\n\
 			10 /data/data/com.a/cache/x.json\n\
 			99 /sdcard/Android/data/com.a/files/il2cpp/x.dat\n\
-			5 /sdcard/Android/data/com.a/files/settings.json\n";
+			5 /sdcard/Android/data/com.a/files/settings.json\n\
+			7 /sdcard/Android/data/com.a/files/SaveData/Flags.json.gz\n\
+			9 /sdcard/Android/data/com.a/files/x.bin.gz\n";
 		let files = parse(text);
-		assert_eq!(files.len(), 2);
+		assert_eq!(files.len(), 3);
+		assert_eq!(files[2].short("com.a"), "files/SaveData/Flags.json.gz");
 		assert_eq!(files[1].short("com.a"), "files/settings.json");
 		assert_eq!(
 			files[0].short("com.a"),

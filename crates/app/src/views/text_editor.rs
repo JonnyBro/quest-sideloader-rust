@@ -6,7 +6,9 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Editor, EditorState};
+use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, IconName, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -32,6 +34,8 @@ pub struct TextEditor {
 	loaded: Option<Result<String, String>>,
 	saving: bool,
 	editor: Entity<EditorState>,
+	/// Folders of the tree the user folded, by group and path.
+	collapsed: std::collections::HashSet<String>,
 }
 
 impl EventEmitter<TextEditorEvent> for TextEditor {}
@@ -76,6 +80,7 @@ impl TextEditor {
 			open: None,
 			loaded: None,
 			saving: false,
+			collapsed: Default::default(),
 			editor: cx.new(|cx| EditorState::new(window, cx).line_number(true)),
 		}
 	}
@@ -187,20 +192,37 @@ impl TextEditor {
 			Some(Ok(files)) => files.clone(),
 		};
 		let package = self.package().unwrap_or_default().to_owned();
-		v_flex()
-			.children(files.into_iter().enumerate().map(|(ix, file)| {
-				let selected = self.open.as_deref() == Some(file.path.as_str());
-				let path = file.path.clone();
+		let (private, shared): (Vec<_>, Vec<_>) = files.into_iter().partition(SaveFile::private);
+		let groups = [
+			(
+				"shared",
+				format!("Android/data/{package}"),
+				t!("edit.no_root_needed"),
+				shared,
+			),
+			(
+				"private",
+				format!("/data/data/{package}"),
+				t!("edit.root_needed"),
+				private,
+			),
+		];
+		let mut list = v_flex().gap_1();
+		let mut ix = 0usize;
+		for (group, title, access, files) in groups {
+			if files.is_empty() {
+				continue;
+			}
+			let entries: Vec<(String, SaveFile)> = files
+				.into_iter()
+				.map(|f| (f.short(&package).to_owned(), f))
+				.collect();
+			list = list.child(
 				h_flex()
-					.id(("save-file", ix))
-					.px_3()
-					.py_1()
+					.px_2()
+					.pt_2()
+					.pb_1()
 					.gap_2()
-					.rounded(theme.radius)
-					.cursor_pointer()
-					.when(selected, |d| d.bg(theme.list_active))
-					.hover(|s| s.bg(theme.list_hover))
-					.on_click(cx.listener(move |this, _, _, cx| this.open(path.clone(), cx)))
 					.child(
 						div()
 							.flex_1()
@@ -208,17 +230,179 @@ impl TextEditor {
 							.truncate()
 							.text_sm()
 							.mono(cx)
-							.child(file.short(&package).to_owned()),
+							.child(title),
 					)
 					.child(
 						div()
 							.flex_shrink_0()
 							.text_xs()
 							.text_color(theme.muted_foreground)
-							.child(format_bytes(file.size)),
-					)
-			}))
-			.into_any_element()
+							.child(access.into_owned()),
+					),
+			);
+			for row in tree_rows(group, &entries, &self.collapsed) {
+				ix += 1;
+				let indent = px(8. + 14. * row.depth as f32);
+				list = list.child(match row.kind {
+					TreeRow::Dir { key, label, open } => h_flex()
+						.id(("save-dir", ix))
+						.pl(indent)
+						.pr_2()
+						.py_0p5()
+						.gap_1()
+						.rounded(theme.radius)
+						.cursor_pointer()
+						.hover(|s| s.bg(theme.list_hover))
+						.on_click(cx.listener(move |this, _, _, cx| {
+							if !this.collapsed.remove(&key) {
+								this.collapsed.insert(key.clone());
+							}
+							cx.notify();
+						}))
+						.child(
+							Icon::new(if open {
+								IconName::ChevronDown
+							} else {
+								IconName::ChevronRight
+							})
+							.xsmall(),
+						)
+						.child(
+							div()
+								.min_w_0()
+								.truncate()
+								.text_sm()
+								.text_color(theme.muted_foreground)
+								.mono(cx)
+								.child(label),
+						)
+						.into_any_element(),
+					TreeRow::File { name, file } => {
+						let selected = self.open.as_deref() == Some(file.path.as_str());
+						let (path, tip) = (file.path.clone(), file.path.clone());
+						h_flex()
+							.id(("save-file", ix))
+							.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+							// Lined up with a folder's name, past its chevron.
+							.pl(indent + px(18.))
+							.pr_2()
+							.py_0p5()
+							.gap_2()
+							.rounded(theme.radius)
+							.cursor_pointer()
+							.when(selected, |d| d.bg(theme.list_active))
+							.hover(|s| s.bg(theme.list_hover))
+							.on_click(
+								cx.listener(move |this, _, _, cx| this.open(path.clone(), cx)),
+							)
+							.child(
+								div()
+									.flex_1()
+									.min_w_0()
+									.truncate()
+									.text_sm()
+									.mono(cx)
+									.child(name),
+							)
+							.child(
+								div()
+									.flex_shrink_0()
+									.text_xs()
+									.text_color(theme.muted_foreground)
+									.child(format_bytes(file.size)),
+							)
+							.into_any_element()
+					}
+				});
+			}
+		}
+		list.into_any_element()
+	}
+}
+
+struct Row {
+	depth: usize,
+	kind: TreeRow,
+}
+
+enum TreeRow {
+	Dir {
+		key: String,
+		label: String,
+		open: bool,
+	},
+	File {
+		name: String,
+		file: SaveFile,
+	},
+}
+
+#[derive(Default)]
+struct Node {
+	dirs: std::collections::BTreeMap<String, Node>,
+	files: Vec<(String, SaveFile)>,
+}
+
+/// Folders before files, each sorted; a folder holding just one folder is
+/// shown as one row with both names, the way code editors do.
+fn tree_rows(
+	group: &str,
+	entries: &[(String, SaveFile)],
+	collapsed: &std::collections::HashSet<String>,
+) -> Vec<Row> {
+	let mut root = Node::default();
+	for (relative, file) in entries {
+		let mut node = &mut root;
+		let mut parts: Vec<&str> = relative.split('/').filter(|p| !p.is_empty()).collect();
+		let name = parts.pop().unwrap_or_default();
+		for part in parts {
+			node = node.dirs.entry(part.to_owned()).or_default();
+		}
+		node.files.push((name.to_owned(), file.clone()));
+	}
+	let mut rows = Vec::new();
+	emit(&root, group, 0, collapsed, &mut rows);
+	rows
+}
+
+fn emit(
+	node: &Node,
+	prefix: &str,
+	depth: usize,
+	collapsed: &std::collections::HashSet<String>,
+	rows: &mut Vec<Row>,
+) {
+	for (name, child) in &node.dirs {
+		let (mut label, mut child) = (name.clone(), child);
+		while child.files.is_empty() && child.dirs.len() == 1 {
+			let (next, grandchild) = child.dirs.iter().next().expect("one folder");
+			label = format!("{label}/{next}");
+			child = grandchild;
+		}
+		let key = format!("{prefix}/{label}");
+		let open = !collapsed.contains(&key);
+		rows.push(Row {
+			depth,
+			kind: TreeRow::Dir {
+				key: key.clone(),
+				label,
+				open,
+			},
+		});
+		if open {
+			emit(child, &key, depth + 1, collapsed, rows);
+		}
+	}
+	let mut files: Vec<_> = node.files.iter().collect();
+	files.sort_by_key(|a| a.0.to_lowercase());
+	for (name, file) in files {
+		rows.push(Row {
+			depth,
+			kind: TreeRow::File {
+				name: name.clone(),
+				file: file.clone(),
+			},
+		});
 	}
 }
 
@@ -288,26 +472,34 @@ impl Render for TextEditor {
 					.tooltip(hint)
 					.on_click(cx.listener(|this, _, _, cx| this.save(cx))),
 			);
-		let list = self.app.is_some().then(|| {
-			div()
-				.w(px(320.))
-				.h_full()
-				.flex_shrink_0()
-				.p_2()
-				.border_r_1()
-				.border_color(theme.border)
-				.overflow_y_scrollbar()
-				.child(self.file_list(cx))
-		});
+		let body = div().size_full().child(body);
+		let content = if self.app.is_some() {
+			// The divider drags; the group remembers the width by its id.
+			h_resizable("edit-split")
+				.child(
+					resizable_panel()
+						.size(px(320.))
+						.size_range(px(160.)..px(900.))
+						.child(
+							div()
+								.size_full()
+								.p_2()
+								.overflow_y_scrollbar()
+								.child(self.file_list(cx)),
+						),
+				)
+				.child(resizable_panel().child(body))
+				.into_any_element()
+		} else {
+			body.into_any_element()
+		};
 		v_flex().size_full().child(toolbar).child(
-			h_flex()
+			div()
 				.flex_1()
 				.min_h_0()
-				.items_start()
 				.border_t_1()
 				.border_color(theme.border)
-				.children(list)
-				.child(div().flex_1().min_w_0().h_full().child(body)),
+				.child(content),
 		)
 	}
 }
@@ -315,6 +507,7 @@ impl Render for TextEditor {
 /// The highlighter for a file: by its extension, or by how it starts for the
 /// `.dat` and `.sav` files games name as they like.
 fn language(path: &str, text: &str) -> &'static str {
+	let path = path.strip_suffix(".gz").unwrap_or(path);
 	let extension = path
 		.rsplit_once('.')
 		.map(|(_, e)| e.to_ascii_lowercase())
@@ -340,10 +533,57 @@ mod tests {
 	use ::core::prelude::v1::test;
 
 	#[test]
+	fn folds_single_folder_chains() {
+		let file = |path: &str| SaveFile {
+			path: path.to_owned(),
+			size: 1,
+		};
+		let entries = vec![
+			("files/SaveData/Profile0/a.json.gz".to_owned(), file("a")),
+			("files/SaveData/Profile0/b.json.gz".to_owned(), file("b")),
+			("files/Logs/log.txt".to_owned(), file("c")),
+			("top.json".to_owned(), file("d")),
+		];
+		let shape = |rows: &[Row]| -> Vec<String> {
+			rows.iter()
+				.map(|r| match &r.kind {
+					TreeRow::Dir { label, .. } => format!("{}{label}/", r.depth),
+					TreeRow::File { name, .. } => format!("{}{name}", r.depth),
+				})
+				.collect()
+		};
+		let mut collapsed = std::collections::HashSet::new();
+		assert_eq!(
+			shape(&tree_rows("g", &entries, &collapsed)),
+			[
+				"0files/",
+				"1Logs/",
+				"2log.txt",
+				"1SaveData/Profile0/",
+				"2a.json.gz",
+				"2b.json.gz",
+				"0top.json",
+			]
+		);
+		collapsed.insert("g/files/SaveData/Profile0".to_owned());
+		assert_eq!(
+			shape(&tree_rows("g", &entries, &collapsed)),
+			[
+				"0files/",
+				"1Logs/",
+				"2log.txt",
+				"1SaveData/Profile0/",
+				"0top.json"
+			]
+		);
+	}
+
+	#[test]
 	fn picks_highlighter() {
 		assert_eq!(language("/a/b/prefs.xml", ""), "html");
 		assert_eq!(language("/a/PlayerData.dat", "  {\"a\":1}"), "json");
 		assert_eq!(language("/a/save.sav", "\u{1}bin"), "text");
 		assert_eq!(language("/a/settings.INI", ""), "toml");
+		assert_eq!(language("/a/Flags.json.gz", ""), "json");
 	}
 }

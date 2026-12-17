@@ -8,6 +8,7 @@ use std::rc::Rc;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::resizable::{HandleEdge, ResizeHandle, resize_handle};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::tooltip::Tooltip;
@@ -140,6 +141,28 @@ pub fn text_width<'a>(texts: impl IntoIterator<Item = &'a str>, window: &Window)
 				.width
 		})
 		.fold(px(0.), Pixels::max)
+}
+
+/// What a panel edge drag carries; `Render` only because gpui draws a drag.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct EdgeDrag(pub &'static str);
+
+impl Render for EdgeDrag {
+	fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+		Empty
+	}
+}
+
+/// A handle on the `edge` of a panel that must be `relative()`. The size
+/// itself follows `on_drag_move` for [`EdgeDrag`] on a parent.
+pub fn edge_handle(
+	id: &'static str,
+	axis: Axis,
+	edge: HandleEdge,
+) -> ResizeHandle<EdgeDrag, EdgeDrag> {
+	resize_handle(id, axis)
+		.inside(edge)
+		.on_drag(EdgeDrag(id), |drag, _, _, cx| cx.new(|_| *drag))
 }
 
 pub fn card(title: String, content: impl IntoElement, theme: &Theme) -> Div {

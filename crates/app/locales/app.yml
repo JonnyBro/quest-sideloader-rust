@@ -2887,6 +2887,14 @@ edit.save_file_hint:
   en: "Writes the file to the headset. There's no backup, so download the file first if it matters."
   ru: "Записывает файл на шлем. Бэкапа нет, так что важный файл сначала скачайте."
   uk: "Записує файл на шолом. Резервної копії немає, тож важливий файл спершу завантажте."
+edit.no_root_needed:
+  en: "no root needed"
+  ru: "без root"
+  uk: "без root"
+edit.root_needed:
+  en: "root or a debuggable game"
+  ru: "root или debuggable-игра"
+  uk: "root або debuggable-гра"
 edit.title:
   en: "Files of %{name}"
   ru: "Файлы %{name}"

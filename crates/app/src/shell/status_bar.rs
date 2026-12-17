@@ -1,5 +1,7 @@
 use super::*;
+use crate::widgets::{EdgeDrag, edge_handle};
 use gpui_kit::component::Disableable;
+use gpui_kit::component::resizable::HandleEdge;
 
 impl Shell {
 	pub(super) fn open_logs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -330,16 +332,44 @@ impl Shell {
 			),
 		);
 		h_flex()
-			.h(px(LOGS_HEIGHT))
+			.id("bottom-panel")
+			.relative()
+			.h(px(self.logs_height))
 			.flex_shrink_0()
+			.on_drag_move(cx.listener(|this, e: &DragMoveEvent<EdgeDrag>, _, cx| {
+				let position = e.event.position;
+				match e.drag(cx).0 {
+					"logs-edge" => {
+						let height = (e.bounds.bottom() - position.y).as_f32();
+						this.logs_height = height.clamp(LOGS_HEIGHTS.0, LOGS_HEIGHTS.1);
+					}
+					"tasks-edge" => {
+						let width = (position.x - e.bounds.left()).as_f32();
+						this.tasks_width = width.clamp(TASKS_WIDTHS.0, TASKS_WIDTHS.1);
+					}
+					_ => return,
+				}
+				cx.notify();
+			}))
+			.child(edge_handle(
+				"logs-edge",
+				Axis::Vertical,
+				HandleEdge::Leading,
+			))
 			.border_t_1()
 			.border_color(theme.border)
 			.bg(theme.sidebar)
 			.child(
 				div()
-					.w(px(TASKS_WIDTH))
+					.relative()
+					.w(px(self.tasks_width))
 					.flex_shrink_0()
 					.h_full()
+					.child(edge_handle(
+						"tasks-edge",
+						Axis::Horizontal,
+						HandleEdge::Trailing,
+					))
 					.border_r_1()
 					.border_color(theme.border)
 					.child(self.tasks_view.clone()),
