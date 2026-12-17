@@ -5308,6 +5308,7 @@ dependencies = [
  "md-5 0.11.0",
  "percent-encoding",
  "reqwest",
+ "roxmltree 0.21.2",
  "rsa",
  "rust-i18n",
  "serde",

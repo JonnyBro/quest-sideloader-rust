@@ -60,6 +60,22 @@ impl SaveFile {
 	}
 }
 
+/// The app whose data folder holds `path`: it may write its own copy over the
+/// file when it quits.
+pub fn owner(path: &str) -> Option<&str> {
+	[
+		"/data/data/",
+		"/data/user/0/",
+		"/sdcard/Android/data/",
+		"/storage/emulated/0/Android/data/",
+	]
+	.iter()
+	.find_map(|root| path.strip_prefix(root))
+	.and_then(|rest| rest.split_once('/'))
+	.map(|(package, _)| package)
+	.filter(|p| !p.is_empty())
+}
+
 /// Root, `run-as` for a debuggable app, or nothing.
 async fn private_access(device: &Device, package: &str) -> Access {
 	if device.has_root().await {
@@ -235,5 +251,12 @@ mod tests {
 		assert!(checked("com.a", "/data/data/com.a/files/x.json").is_ok());
 		assert!(checked("com.a", "/data/data/com.b/files/x.json").is_err());
 		assert!(checked("com.a", "/data/data/com.a/../com.b/x").is_err());
+		assert_eq!(
+			owner("/sdcard/Android/data/com.a/files/x.json"),
+			Some("com.a")
+		);
+		assert_eq!(owner("/data/data/com.a/shared_prefs/p.xml"), Some("com.a"));
+		assert_eq!(owner("/sdcard/Download/x.json"), None);
+		assert_eq!(owner("/data/data/com.a"), None);
 	}
 }

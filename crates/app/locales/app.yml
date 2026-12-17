@@ -2884,9 +2884,9 @@ edit.back_files:
   ru: "Файлы"
   uk: "Файли"
 edit.save_file_hint:
-  en: "Writes the file to the headset. There's no backup, so download the file first if it matters."
-  ru: "Записывает файл на шлем. Бэкапа нет, так что важный файл сначала скачайте."
-  uk: "Записує файл на шолом. Резервної копії немає, тож важливий файл спершу завантажте."
+  en: "Writes the file to the headset. A file in an app's folder stops that app first. There's no backup, so download the file first if it matters."
+  ru: "Записывает файл на шлем. Если файл в папке приложения, приложение сначала останавливается. Бэкапа нет, так что важный файл сначала скачайте."
+  uk: "Записує файл на шолом. Якщо файл у теці застосунку, застосунок спершу зупиняється. Резервної копії немає, тож важливий файл спершу завантажте."
 edit.no_root_needed:
   en: "no root needed"
   ru: "без root"
@@ -2927,6 +2927,38 @@ edit.pick:
   en: "Pick a file on the left"
   ru: "Выберите файл слева"
   uk: "Виберіть файл ліворуч"
+edit.as_table:
+  en: "As table"
+  ru: "Таблицей"
+  uk: "Таблицею"
+edit.as_text:
+  en: "As text"
+  ru: "Текстом"
+  uk: "Текстом"
+edit.not_prefs:
+  en: "The file doesn't read as settings, fix it as text first"
+  ru: "Файл не читается как настройки, сначала поправьте его текстом"
+  uk: "Файл не читається як налаштування, спершу виправте його текстом"
+edit.col_name:
+  en: "Name"
+  ru: "Имя"
+  uk: "Ім'я"
+edit.col_type:
+  en: "Type"
+  ru: "Тип"
+  uk: "Тип"
+edit.col_value:
+  en: "Value"
+  ru: "Значение"
+  uk: "Значення"
+edit.bad_value:
+  en: "Not a valid %{kind}, the file keeps the old value"
+  ru: "Не подходит для %{kind}, в файле остается старое значение"
+  uk: "Не підходить для %{kind}, у файлі лишається старе значення"
+edit.only_as_text:
+  en: "Edit this one as text"
+  ru: "Это значение правится только текстом"
+  uk: "Це значення редагується лише текстом"
 hs.save_app_whole:
   en: "Save with progress, to move to another headset..."
   ru: "Сохранить с прогрессом, для переноса на другой шлем..."
