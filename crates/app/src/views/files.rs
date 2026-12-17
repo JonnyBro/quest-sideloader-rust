@@ -4,10 +4,12 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, IconName, Sizable, h_flex, v_flex};
+use gpui_kit::component::{
+	ActiveTheme, Disableable, Icon, IconName, Sizable, WindowExt, h_flex, v_flex,
+};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use quest_sideloader_core::adb::RemoteEntry;
@@ -35,8 +37,10 @@ pub struct FilesView {
 	requested: Option<(String, String)>,
 	selected: HashSet<String>,
 	clipboard: Option<Clipboard>,
-	/// Root is on: the whole file system can be read, `/sdcard` still written.
+	/// Root works on this headset: the whole file system can be read and changed.
 	root: bool,
+	/// The warning about changing files outside `/sdcard` was accepted.
+	outside_ok: bool,
 }
 
 struct Clipboard {
@@ -55,6 +59,7 @@ impl FilesView {
 			selected: HashSet::new(),
 			clipboard: None,
 			root: false,
+			outside_ok: false,
 		}
 	}
 
@@ -66,9 +71,54 @@ impl FilesView {
 		cx.notify();
 	}
 
-	/// Changes are only made inside `/sdcard`.
+	pub fn set_outside_ok(&mut self, ok: bool) {
+		self.outside_ok = ok;
+	}
+
+	pub fn outside_ok(&self) -> bool {
+		self.outside_ok
+	}
+
+	/// Outside `/sdcard` only root changes anything.
 	fn writable(&self) -> bool {
-		in_storage(&self.path)
+		in_storage(&self.path) || self.root
+	}
+
+	/// The first change outside `/sdcard` asks first; `then` runs once it's
+	/// accepted. Returns whether the caller may go on right away.
+	fn may_change(
+		&mut self,
+		touched: &[String],
+		then: FileAction,
+		window: &mut Window,
+		cx: &mut Context<Self>,
+	) -> bool {
+		let outside = !in_storage(&self.path) || touched.iter().any(|p| !in_storage(p));
+		if !outside || self.outside_ok {
+			return true;
+		}
+		let view = cx.entity().downgrade();
+		window.open_alert_dialog(cx, move |alert, _, _| {
+			let view = view.clone();
+			let then = then.clone();
+			alert
+				.title(t!("files.outside_title").into_owned())
+				.description(t!("files.outside_text").into_owned())
+				.confirm()
+				.ok_text(t!("files.outside_ok").into_owned())
+				.cancel_text(t!("common.cancel").into_owned())
+				.ok_variant(ButtonVariant::Danger)
+				.on_ok(move |_, window, cx| {
+					let then = then.clone();
+					let _ = view.update(cx, |this, cx| {
+						this.outside_ok = true;
+						// After this dialog closes, so a dialog `then` opens survives.
+						cx.defer_in(window, move |this, window, cx| then(this, window, cx));
+					});
+					true
+				})
+		});
+		false
 	}
 
 	fn top(&self) -> &'static str {
@@ -174,7 +224,12 @@ impl FilesView {
 		.detach();
 	}
 
-	fn pick_and_push(&self, directories: bool, cx: &mut Context<Self>) {
+	fn pick_and_push(&mut self, directories: bool, window: &mut Window, cx: &mut Context<Self>) {
+		let again: FileAction =
+			Rc::new(move |this, window, cx| this.pick_and_push(directories, window, cx));
+		if !self.may_change(&[], again, window, cx) {
+			return;
+		}
 		let paths = cx.prompt_for_paths(PathPromptOptions {
 			files: !directories,
 			directories,
@@ -184,13 +239,19 @@ impl FilesView {
 		let this = cx.entity().downgrade();
 		cx.spawn(async move |_, cx| {
 			if let Ok(Ok(Some(paths))) = paths.await {
-				let _ = this.update(cx, |this, _| this.push(paths));
+				let _ = this.update_in(cx, |this, window, cx| this.push(paths, window, cx));
 			}
 		})
 		.detach();
 	}
 
-	fn push(&self, local: Vec<PathBuf>) {
+	fn push(&mut self, local: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+		let retry = local.clone();
+		let again: FileAction =
+			Rc::new(move |this, window, cx| this.push(retry.clone(), window, cx));
+		if !self.writable() || !self.may_change(&[], again, window, cx) {
+			return;
+		}
 		if let Some(serial) = self.serial.clone()
 			&& !local.is_empty()
 			&& self.writable()
@@ -203,11 +264,19 @@ impl FilesView {
 		}
 	}
 
-	fn delete(&self, window: &mut Window, cx: &mut App) {
+	fn delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		let Some(serial) = self.serial.clone() else {
 			return;
 		};
 		let paths = self.selected_paths();
+		if !self.may_change(
+			&paths,
+			Rc::new(|this, w, cx| this.delete(w, cx)),
+			window,
+			cx,
+		) {
+			return;
+		}
 		let text = match paths.as_slice() {
 			[] => return,
 			[one] => t!("files.delete_one", name = one).into_owned(),
@@ -240,10 +309,24 @@ impl FilesView {
 		}
 	}
 
-	fn paste(&mut self, cx: &mut Context<Self>) {
+	fn paste(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		let Some(serial) = self.serial.clone() else {
 			return;
 		};
+		// Moving takes files away from where they were; copying only reads them.
+		let touched = match &self.clipboard {
+			Some(c) if !c.copy => c.paths.clone(),
+			Some(_) => Vec::new(),
+			None => return,
+		};
+		if !self.may_change(
+			&touched,
+			Rc::new(|this, w, cx| this.paste(w, cx)),
+			window,
+			cx,
+		) {
+			return;
+		}
 		let Some(clipboard) = self.clipboard.take() else {
 			return;
 		};
@@ -260,10 +343,18 @@ impl FilesView {
 		cx.notify();
 	}
 
-	fn new_folder(&self, window: &mut Window, cx: &mut App) {
+	fn new_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		let Some(serial) = self.serial.clone() else {
 			return;
 		};
+		if !self.may_change(
+			&[],
+			Rc::new(|this, w, cx| this.new_folder(w, cx)),
+			window,
+			cx,
+		) {
+			return;
+		}
 		let (engine, dir) = (self.engine.clone(), self.path.clone());
 		prompt_name(
 			t!("files.new_folder").into_owned(),
@@ -282,7 +373,7 @@ impl FilesView {
 		);
 	}
 
-	fn rename(&self, window: &mut Window, cx: &mut App) {
+	fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		let Some(serial) = self.serial.clone() else {
 			return;
 		};
@@ -292,6 +383,15 @@ impl FilesView {
 		let Some(from) = self.selected.iter().next().cloned() else {
 			return;
 		};
+		let touched = [join(&self.path, &from)];
+		if !self.may_change(
+			&touched,
+			Rc::new(|this, w, cx| this.rename(w, cx)),
+			window,
+			cx,
+		) {
+			return;
+		}
 		let (engine, dir) = (self.engine.clone(), self.path.clone());
 		let initial = from.clone();
 		prompt_name(
@@ -427,7 +527,7 @@ impl FilesView {
 							.small()
 							.tooltip(tip)
 							.disabled(!writable)
-							.on_click(cx.listener(|this, _, _, cx| this.paste(cx))),
+							.on_click(cx.listener(|this, _, window, cx| this.paste(window, cx))),
 					)
 					.child(
 						Button::new("clear-clipboard")
@@ -486,7 +586,9 @@ impl FilesView {
 					.outline()
 					.small()
 					.disabled(!writable)
-					.on_click(cx.listener(|this, _, _, cx| this.pick_and_push(true, cx))),
+					.on_click(
+						cx.listener(|this, _, window, cx| this.pick_and_push(true, window, cx)),
+					),
 			)
 			.child(
 				Button::new("push-files")
@@ -496,7 +598,9 @@ impl FilesView {
 					.small()
 					.disabled(!writable)
 					.tooltip(t!("files.push_hint"))
-					.on_click(cx.listener(|this, _, _, cx| this.pick_and_push(false, cx))),
+					.on_click(
+						cx.listener(|this, _, window, cx| this.pick_and_push(false, window, cx)),
+					),
 			)
 	}
 
@@ -725,7 +829,7 @@ fn file_menu(
 		.when(can_paste, |menu| {
 			menu.item(action(
 				t!("files.paste").into(),
-				Rc::new(|this, _, cx| this.paste(cx)),
+				Rc::new(|this, window, cx| this.paste(window, cx)),
 			))
 		})
 		.separator()
@@ -788,8 +892,8 @@ impl Render for FilesView {
 				style.bg(drop_tint).border_2().border_color(drop_border)
 			})
 			// Dropped files go into the open folder instead of being installed.
-			.on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-				this.push(paths.paths().to_vec());
+			.on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+				this.push(paths.paths().to_vec(), window, cx);
 				cx.stop_propagation();
 			}))
 			.child(self.toolbar(cx))

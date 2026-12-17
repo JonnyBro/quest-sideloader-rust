@@ -270,6 +270,7 @@ const APP_SAFETY_FLAGS: &[(&str, &str)] = &[
 	),
 ];
 const APP_SAFETY_OPS: &[&str] = &["RUN_IN_BACKGROUND", "START_FOREGROUND"];
+const APP_SAFETY_PACKAGE: &str = "com.oculus.appsafety";
 
 #[derive(Debug, Clone)]
 pub struct SafetyCheck {
@@ -494,8 +495,14 @@ impl Device {
 
 	/// Fails when the app didn't change state: newer firmware refuses to
 	/// disable some system apps, and `pm` doesn't always say so.
-	pub async fn set_blocked(&self, what: Blockable, blocked: bool) -> Result<(), AdbError> {
+	/// `Ok(true)` when the change holds only after the headset restarts.
+	pub async fn set_blocked(&self, what: Blockable, blocked: bool) -> Result<bool, AdbError> {
 		let package = what.package();
+		// The updater turns itself back on at boot unless its saved state says otherwise.
+		if what == Blockable::OsUpdates && self.has_root().await {
+			self.set_enabled_on_boot(package, blocked).await?;
+			return Ok(true);
+		}
 		let command = if blocked {
 			format!("pm disable-user --user 0 {package}")
 		} else {
@@ -520,7 +527,7 @@ impl Device {
 				.to_owned();
 			return Err(AdbError::Server(reason));
 		}
-		Ok(())
+		Ok(false)
 	}
 
 	/// With the sensor off, the display stays on when the headset isn't worn,
@@ -540,7 +547,11 @@ impl Device {
 
 	/// Turns App Safety (the binary and PHA checks that flag sideloaded apps)
 	/// on or off, then reads every setting back.
-	pub async fn set_app_safety(&self, enabled: bool) -> Result<Vec<SafetyCheck>, AdbError> {
+	/// The flag is `true` when part of the change holds only after a restart.
+	pub async fn set_app_safety(
+		&self,
+		enabled: bool,
+	) -> Result<(Vec<SafetyCheck>, bool), AdbError> {
 		let (flag, mode) = if enabled {
 			("true", "allow")
 		} else {
@@ -553,7 +564,7 @@ impl Device {
 		commands.extend(
 			APP_SAFETY_OPS
 				.iter()
-				.map(|op| format!("appops set com.oculus.appsafety {op} {mode}")),
+				.map(|op| format!("appops set {APP_SAFETY_PACKAGE} {op} {mode}")),
 		);
 		commands.extend(
 			[
@@ -563,8 +574,22 @@ impl Device {
 			]
 			.map(str::to_owned),
 		);
+		// Newer firmware lets shell change only allowlisted flags, so a refusal
+		// is tried again as root. Some roots can't reach system services, so
+		// root never goes first. What still fails shows up in the checks below.
+		let root = self.has_root().await;
 		for command in &commands {
-			self.shell_ok(command).await?;
+			let mut out = self.shell(command).await?;
+			if !out.success() && root {
+				out = self.shell(&super::su(command)).await?;
+			}
+			if !out.success() {
+				let reason = [out.stderr.trim(), out.stdout.trim()].join(" ");
+				tracing::warn!(
+					"{command}: {}",
+					reason.lines().next().unwrap_or_default().trim()
+				);
+			}
 		}
 
 		let mut checks = Vec::new();
@@ -582,7 +607,7 @@ impl Device {
 		}
 		for op in APP_SAFETY_OPS {
 			let out = self
-				.shell_ok(&format!("appops get com.oculus.appsafety {op}"))
+				.shell_ok(&format!("appops get {APP_SAFETY_PACKAGE} {op}"))
 				.await?;
 			// "RUN_IN_BACKGROUND: ignore; time=..."
 			let value = out
@@ -599,7 +624,17 @@ impl Device {
 				value,
 			});
 		}
-		Ok(checks)
+		// With root the app itself goes off too, from the next boot on.
+		if root {
+			self.set_enabled_on_boot(APP_SAFETY_PACKAGE, !enabled)
+				.await?;
+			checks.push(SafetyCheck {
+				name: format!("{APP_SAFETY_PACKAGE} enabled"),
+				value: if enabled { "1" } else { "2" }.to_owned(),
+				applied: true,
+			});
+		}
+		Ok((checks, root))
 	}
 
 	pub async fn app_usage(&self) -> Result<HashMap<String, AppUsage>, AdbError> {

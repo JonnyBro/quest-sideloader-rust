@@ -17,6 +17,11 @@ pub(super) fn quick(
 	});
 }
 
+/// The restart goes first: the pop-up shows only the first line.
+fn restart_note(done: String) -> String {
+	format!("{}\n{done}", t!("eng.restart_to_apply"))
+}
+
 async fn send_headset_details(device: &crate::adb::Device, sink: &EventSink) {
 	let (details, usage) = tokio::join!(device.details(), device.app_usage());
 	let details = match (details, usage) {
@@ -480,19 +485,25 @@ pub(super) async fn run(
 				let (device, sink) = (state.adb.device(serial), state.sink.clone());
 				tokio::spawn(async move {
 					match device.set_app_safety(enabled).await {
-						Ok(checks) => {
+						Ok((checks, restart)) => {
 							let list = checks
 								.iter()
 								.map(|c| format!("{} = {}", c.name, c.value))
 								.collect::<Vec<_>>()
 								.join(", ");
-							if checks.iter().all(|c| c.applied) {
-								let done = if enabled {
+							// With root the app itself is switched from the next boot, which is
+							// what counts; flags some firmware won't let anyone change are only listed.
+							if restart || checks.iter().all(|c| c.applied) {
+								let mut done = if enabled {
 									t!("eng.app_safety_on", checks = list)
 								} else {
 									t!("eng.app_safety_off", checks = list)
-								};
-								sink.emit(Event::Notice(done.into_owned()));
+								}
+								.into_owned();
+								if restart {
+									done = restart_note(done);
+								}
+								sink.emit(Event::Notice(done));
 							} else {
 								sink.emit(Event::Error(
 									t!("eng.app_safety_partly", checks = list).into_owned(),
@@ -575,13 +586,17 @@ pub(super) async fn run(
 				tokio::spawn(async move {
 					let package = what.package();
 					match device.set_blocked(what, blocked).await {
-						Ok(()) => {
-							let done = if blocked {
+						Ok(restart) => {
+							let mut done = if blocked {
 								t!("eng.app_blocked", package = package)
 							} else {
 								t!("eng.app_unblocked", package = package)
-							};
-							sink.emit(Event::Notice(done.into_owned()));
+							}
+							.into_owned();
+							if restart {
+								done = restart_note(done);
+							}
+							sink.emit(Event::Notice(done));
 						}
 						Err(e) => sink.emit(Event::Error(
 							t!("eng.block_failed", package = package, error = e).into_owned(),

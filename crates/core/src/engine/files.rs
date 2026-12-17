@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::task::{TaskEntry, TaskKind, TaskSnapshot, TaskState, Tracker};
 use super::{Event, EventSink};
 use crate::adb::Device;
-use crate::adb::browse::join;
+use crate::adb::browse::{in_storage, join};
 use crate::sideload::run::Update;
 
 pub(super) fn spawn_list(device: Device, path: String, sink: EventSink) {
@@ -165,7 +165,11 @@ pub(super) fn spawn_push(
 		};
 		let mut result = Ok(());
 		for (path, name) in local.iter().zip(&names) {
-			result = device.push(path, &join(&dir, name), &progress).await;
+			result = if in_storage(&dir) {
+				device.push(path, &join(&dir, name), &progress).await
+			} else {
+				device.push_as_root(path, &dir, name, &progress).await
+			};
 			if result.is_err() {
 				break;
 			}
