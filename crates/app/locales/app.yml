@@ -267,6 +267,14 @@ files.outside_ok:
   en: "I understand"
   ru: "Понятно"
   uk: "Зрозуміло"
+files.edit:
+  en: "Edit"
+  ru: "Редактировать"
+  uk: "Редагувати"
+files.edit_hint:
+  en: "Opens a text file in the editor. Root reads and writes files the shell can't."
+  ru: "Открывает текстовый файл в редакторе. Файлы, к которым у shell нет доступа, читает и записывает root."
+  uk: "Відкриває текстовий файл у редакторі. Файли, до яких shell не має доступу, читає й записує root."
 files.read_only:
   en: "Outside /sdcard, files can only be viewed and downloaded."
   ru: "За пределами /sdcard файлы можно только смотреть и скачивать."
@@ -2871,6 +2879,14 @@ hs.edit_saves:
   en: "Edit the game's files..."
   ru: "Редактировать файлы игры..."
   uk: "Редагувати файли гри..."
+edit.back_files:
+  en: "Files"
+  ru: "Файлы"
+  uk: "Файли"
+edit.save_file_hint:
+  en: "Writes the file to the headset. There's no backup, so download the file first if it matters."
+  ru: "Записывает файл на шлем. Бэкапа нет, так что важный файл сначала скачайте."
+  uk: "Записує файл на шолом. Резервної копії немає, тож важливий файл спершу завантажте."
 edit.title:
   en: "Files of %{name}"
   ru: "Файлы %{name}"

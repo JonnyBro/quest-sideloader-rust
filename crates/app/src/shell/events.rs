@@ -146,7 +146,7 @@ impl Shell {
 				self.headset
 					.update(cx, |h, cx| h.set_save_files(&serial, &package, result, cx));
 			}
-			Event::SaveFileText {
+			Event::TextFile {
 				serial,
 				path,
 				result,
@@ -155,7 +155,7 @@ impl Shell {
 					h.set_save_text(&serial, &path, result, window, cx)
 				});
 			}
-			Event::SaveFileWritten { serial, path, ok } => {
+			Event::TextFileWritten { serial, path, ok } => {
 				self.headset
 					.update(cx, |h, cx| h.save_written(&serial, &path, ok, cx));
 			}

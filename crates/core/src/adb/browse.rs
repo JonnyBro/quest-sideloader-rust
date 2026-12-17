@@ -10,6 +10,8 @@ const PASTE_TIMEOUT: Duration = Duration::from_secs(3600);
 
 /// Where the file manager starts; outside it only root may change anything.
 pub const STORAGE_ROOT: &str = "/sdcard";
+/// Bigger files are rarely edited by hand and slow to show.
+const TEXT_LIMIT: u64 = 2 * 1024 * 1024;
 /// Root uploads wait here, where adb's file transfer may write.
 const UPLOAD_STAGING: &str = "/data/local/tmp/qsr-upload";
 /// Folders the system lives in: never deleted, moved or renamed, even by root.
@@ -188,6 +190,66 @@ impl Device {
 		} else {
 			Err(AdbError::Server(t!("err.root_needed").into_owned()))
 		}
+	}
+
+	/// A text file for the editor. Inside `/sdcard` the shell reads it, and root
+	/// only when the shell may not; outside it only root can.
+	pub async fn read_text(&self, path: &str) -> Result<String, AdbError> {
+		if !valid_path(path) {
+			return Err(AdbError::Protocol(format!("refusing to read {path}")));
+		}
+		let script = |path: &str| {
+			let q = shell_words::quote(path);
+			format!(
+				"s=$(stat -L -c %s {q}) || exit 1; [ \"$s\" -le {TEXT_LIMIT} ] || exit 4; cat {q}"
+			)
+		};
+		let mut out = if in_storage(path) {
+			self.shell(&script(path)).await?
+		} else {
+			self.shell(&self.outside_storage(path, &script(path)).await?)
+				.await?
+		};
+		if !out.success() && out.exit_code != Some(4) && in_storage(path) && self.has_root().await {
+			out = self
+				.shell(&super::su(&script(&super::root_path(path))))
+				.await?;
+		}
+		match out.exit_code {
+			Some(0) if out.stdout.contains('\0') => {
+				Err(AdbError::Server(t!("edit.binary").into_owned()))
+			}
+			Some(0) => Ok(out.stdout),
+			Some(4) => Err(AdbError::Server(
+				t!("edit.too_big", size = crate::format_bytes(TEXT_LIMIT)).into_owned(),
+			)),
+			_ => Err(AdbError::Server(
+				[out.stderr.trim(), out.stdout.trim()].concat(),
+			)),
+		}
+	}
+
+	/// Writes `text` over `path` the way an upload would, then reads it back.
+	pub async fn write_text(&self, path: &str, text: &str) -> Result<(), AdbError> {
+		let path = path.trim_end_matches('/');
+		let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
+		if !removable(path) {
+			return Err(AdbError::Protocol(format!("refusing to write {path}")));
+		}
+		let local = std::env::temp_dir().join(format!("qsr-text-{}.txt", std::process::id()));
+		tokio::fs::write(&local, text)
+			.await
+			.map_err(|source| AdbError::LocalIo {
+				path: local.clone(),
+				source,
+			})?;
+		let pushed = self.push_as_root(&local, dir, name, &|_| {}).await;
+		let _ = tokio::fs::remove_file(&local).await;
+		pushed?;
+		if self.read_text(path).await? != text {
+			return Err(AdbError::Server(t!("edit.not_written").into_owned()));
+		}
+		Ok(())
 	}
 
 	/// Root uploads land in a staging folder first, then root copies them into

@@ -1,7 +1,6 @@
 mod apps;
 mod backups;
 mod device;
-mod save_editor;
 
 use rust_i18n::t;
 use std::borrow::Cow;
@@ -38,6 +37,7 @@ use quest_sideloader_core::{AppInfo, Command, Engine, format_bytes};
 use serde::{Deserialize, Serialize};
 
 use super::files::FilesView;
+use super::text_editor::{TextEditor, TextEditorEvent};
 use crate::icons::AppIcon;
 use crate::theme::Mono;
 use crate::ui_state::HeadsetPrefs;
@@ -131,7 +131,7 @@ pub struct HeadsetView {
 	searching_leftovers: bool,
 	files: Entity<FilesView>,
 	/// Shown in place of the app list while a game's files are being edited.
-	editor: Option<(Entity<save_editor::SaveEditor>, Subscription)>,
+	editor: Option<(Entity<TextEditor>, Subscription)>,
 	/// Root is on in the settings; the files view also needs it to work here.
 	root_allowed: bool,
 	_filter_changes: Subscription,
@@ -261,9 +261,9 @@ impl HeadsetView {
 			return;
 		};
 		let engine = self.engine.clone();
-		let editor = cx.new(|cx| save_editor::SaveEditor::new(engine, serial, app, window, cx));
+		let editor = cx.new(|cx| TextEditor::game(engine, serial, app, window, cx));
 		let subscription = cx.subscribe(&editor, |this, _, event, cx| match event {
-			save_editor::SaveEditorEvent::Close => {
+			TextEditorEvent::Close => {
 				this.editor = None;
 				cx.notify();
 			}
@@ -273,7 +273,7 @@ impl HeadsetView {
 		cx.notify();
 	}
 
-	fn editor_for(&self, serial: &str) -> Option<&Entity<save_editor::SaveEditor>> {
+	fn editor_for(&self, serial: &str) -> Option<&Entity<TextEditor>> {
 		self.editor
 			.as_ref()
 			.map(|(e, _)| e)
@@ -289,7 +289,7 @@ impl HeadsetView {
 	) {
 		if let Some(editor) = self.editor_for(serial).cloned() {
 			editor.update(cx, |e, cx| {
-				if e.package() == package {
+				if e.package() == Some(package) {
 					e.set_files(result, cx);
 				}
 			});
@@ -305,13 +305,21 @@ impl HeadsetView {
 		cx: &mut Context<Self>,
 	) {
 		if let Some(editor) = self.editor_for(serial).cloned() {
-			editor.update(cx, |e, cx| e.set_text(path, result, window, cx));
+			editor.update(cx, |e, cx| e.set_text(path, result.clone(), window, cx));
+		}
+		if self.serial.as_deref() == Some(serial) {
+			self.files
+				.update(cx, |f, cx| f.editor_text(path, result, window, cx));
 		}
 	}
 
 	pub fn save_written(&mut self, serial: &str, path: &str, ok: bool, cx: &mut Context<Self>) {
 		if let Some(editor) = self.editor_for(serial).cloned() {
 			editor.update(cx, |e, cx| e.written(path, ok, cx));
+		}
+		if self.serial.as_deref() == Some(serial) {
+			self.files
+				.update(cx, |f, cx| f.editor_written(path, ok, cx));
 		}
 	}
 
