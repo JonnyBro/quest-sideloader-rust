@@ -101,6 +101,8 @@ pub struct CpuCluster {
 /// The headset has `su`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RootInfo {
+	/// Root is on in the settings, so `su` was tried.
+	pub allowed: bool,
 	/// Root is on in the settings and `su` works on this headset.
 	pub granted: bool,
 }
@@ -378,6 +380,40 @@ impl Device {
 		}
 		found.sort_by_key(|l| std::cmp::Reverse(l.total()));
 		Ok(found)
+	}
+
+	async fn free_on_data(&self) -> Option<u64> {
+		let out = self.shell("df -k /data").await.ok()?;
+		super::parse::parse_df(&out.stdout).map(|s| s.free_bytes)
+	}
+
+	/// Empties what apps keep as cache: the system trims the private ones,
+	/// `Android/data/*/cache` goes by hand, and with root `/data/data/*/cache`
+	/// as well. Returns the bytes freed.
+	pub async fn clear_caches(&self) -> Result<u64, AdbError> {
+		let before = self.free_on_data().await;
+		// Asking for more than the storage holds makes it empty every cache.
+		let out = self.shell("pm trim-caches 4096G").await?;
+		if !out.success() {
+			tracing::warn!(
+				"pm trim-caches: {}",
+				[out.stderr.trim(), out.stdout.trim()].join(" ").trim()
+			);
+		}
+		self.shell(&format!(
+			"find {DATA_ROOT}/*/cache -mindepth 1 -delete 2>/dev/null"
+		))
+		.await?;
+		if self.has_root().await {
+			self.shell(&super::su(
+				"find /data/data/*/cache -mindepth 1 -delete 2>/dev/null",
+			))
+			.await?;
+		}
+		let after = self.free_on_data().await;
+		Ok(after
+			.zip(before)
+			.map_or(0, |(after, before)| after.saturating_sub(before)))
 	}
 
 	/// Refuses packages that are installed or belong to the system.
@@ -755,7 +791,10 @@ impl Device {
 				.ok()
 				.map(|c| parse_controllers(&c.stdout))
 				.unwrap_or_default(),
-			root: root.then_some(RootInfo { granted }),
+			root: root.then_some(RootInfo {
+				allowed: super::root::root_allowed(),
+				granted,
+			}),
 			chips: Box::new(Chips {
 				sensors: sensors
 					.map(|s| parse_sensors(&s.stdout))
