@@ -377,6 +377,7 @@ pub(super) fn app_menu_items(
 		})
 	};
 	let log_app = app.clone();
+	let editor_view = this.clone();
 	menu.item(send_item(engine, t!("hs.launch").into(), launch))
 		.item(send_item(engine, t!("hs.stop").into(), stop))
 		.item(
@@ -403,6 +404,13 @@ pub(super) fn app_menu_items(
 		})
 		.separator()
 		.item(send_item(engine, t!("hs.back_up").into(), back_up))
+		.item({
+			let app = app.clone();
+			PopupMenuItem::new(t!("hs.edit_saves")).on_click(move |_, window, cx| {
+				let app = app.clone();
+				let _ = editor_view.update(cx, |h, cx| h.open_editor(app, window, cx));
+			})
+		})
 		.item(save_item(t!("hs.save_app").into(), false))
 		.item(save_item(t!("hs.save_app_whole").into(), true))
 		.separator()

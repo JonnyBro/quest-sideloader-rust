@@ -71,6 +71,7 @@ pub(super) async fn run(
 		adb,
 		tracker,
 		tasks: HashMap::new(),
+		edited: Default::default(),
 		next_task: 0,
 		device_locks: install::DeviceLocks::default(),
 		library,
@@ -658,6 +659,83 @@ pub(super) async fn run(
 						)),
 					}
 					devices::spawn_fetch_info(device, sink);
+				});
+			}
+			Command::ListSaveFiles { serial, package } => {
+				let (device, sink) = (state.adb.device(serial), state.sink.clone());
+				tokio::spawn(async move {
+					let result = crate::save_edit::list(&device, &package)
+						.await
+						.map_err(|e| e.to_string());
+					sink.emit(Event::SaveFiles {
+						serial: device.serial().to_owned(),
+						package,
+						result,
+					});
+				});
+			}
+			Command::ReadSaveFile {
+				serial,
+				package,
+				path,
+			} => {
+				let (device, sink) = (state.adb.device(serial), state.sink.clone());
+				tokio::spawn(async move {
+					let result = crate::save_edit::read(&device, &package, &path)
+						.await
+						.map_err(|e| e.to_string());
+					sink.emit(Event::SaveFileText {
+						serial: device.serial().to_owned(),
+						path,
+						result,
+					});
+				});
+			}
+			Command::WriteSaveFile {
+				serial,
+				app,
+				path,
+				text,
+			} => {
+				let back_up = state
+					.edited
+					.insert((serial.clone(), app.package.clone()))
+					.then(|| state.paths.backups_dir());
+				let (device, sink) = (state.adb.device(serial), state.sink.clone());
+				tokio::spawn(async move {
+					let result = async {
+						if let Some(root) = back_up {
+							match crate::saves::back_up(
+								&device,
+								&root,
+								&app.package,
+								&app.name,
+								app.version_code,
+								&|_| {},
+							)
+							.await
+							{
+								Ok(_) => sink.emit(Event::BackupsChanged),
+								Err(crate::saves::SaveError::NothingToBackUp(_)) => {}
+								Err(e) => {
+									return Err(t!("edit.backup_failed", error = e).into_owned());
+								}
+							}
+						}
+						crate::save_edit::write(&device, &app.package, &path, &text)
+							.await
+							.map_err(|e| e.to_string())
+					}
+					.await;
+					match &result {
+						Ok(()) => sink.emit(Event::Notice(t!("edit.saved").into_owned())),
+						Err(e) => sink.emit(Event::Error(e.clone())),
+					}
+					sink.emit(Event::SaveFileWritten {
+						serial: device.serial().to_owned(),
+						path,
+						ok: result.is_ok(),
+					});
 				});
 			}
 			Command::IgnoreContribution(package) => {

@@ -1404,13 +1404,13 @@ set.root:
   ru: "Root"
   uk: "Root"
 set.use_root:
-  en: "Use root (su) if the headset has Magisk"
-  ru: "Использовать root (su), если на шлеме есть Magisk"
-  uk: "Використовувати root (su), якщо на шоломі є Magisk"
+  en: "Use root (su) if the headset has it"
+  ru: "Использовать root (su), если он есть на шлеме"
+  uk: "Використовувати root (su), якщо він є на шоломі"
 set.use_root_hint:
-  en: "Backups then include the private data of any game, not only debuggable ones. Files copied into Android/data and obb are owned by the game itself. The file manager can view, download and change files outside /sdcard, and protected system apps such as the OS updater can be turned off. Shell needs root access in Magisk on the headset: older versions ask the first time, and from 31.1 it is granted in advance on the Superuser tab."
-  ru: "Тогда бэкапы включают личные данные любой игры, а не только debuggable. Владельцем файлов, скопированных в Android/data и obb, становится сама игра. Файловый менеджер может смотреть, скачивать и менять файлы за пределами /sdcard, а защищенные системные приложения, например обновления ОС, можно отключить. Shell нужен root-доступ в Magisk на шлеме: старые версии спрашивают при первом запросе, а с 31.1 его выдают заранее на вкладке Суперпользователь."
-  uk: "Тоді резервні копії містять особисті дані будь-якої гри, а не лише debuggable. Власником файлів, скопійованих в Android/data та obb, стає сама гра. Файловий менеджер може переглядати, завантажувати та змінювати файли за межами /sdcard, а захищені системні застосунки, наприклад оновлення ОС, можна вимкнути. Shell потрібен root-доступ у Magisk на шоломі: старі версії питають під час першого запиту, а з 31.1 його надають заздалегідь на вкладці Суперкористувач."
+  en: "Backups then include the private data of any game, not only debuggable ones. Files copied into Android/data and obb are owned by the game itself. The file manager can view, download and change files outside /sdcard, and protected system apps such as the OS updater can be turned off."
+  ru: "Тогда бэкапы включают личные данные любой игры, а не только debuggable. Владельцем файлов, скопированных в Android/data и obb, становится сама игра. Файловый менеджер может смотреть, скачивать и менять файлы за пределами /sdcard, а защищенные системные приложения, например обновления ОС, можно отключить."
+  uk: "Тоді резервні копії містять особисті дані будь-якої гри, а не лише debuggable. Власником файлів, скопійованих в Android/data та obb, стає сама гра. Файловий менеджер може переглядати, завантажувати та змінювати файли за межами /sdcard, а захищені системні застосунки, наприклад оновлення ОС, можна вимкнути."
 set.adb_binary:
   en: "ADB binary"
   ru: "Программа ADB"
@@ -2867,6 +2867,42 @@ hs.leftovers_remove_text:
   en: "The OBB and data folders of %{n} uninstalled app(s), %{size} in all, will be deleted from the headset. Saves in them are lost unless you have a backup."
   ru: "Папки OBB и данных удалённых приложений (%{n}, всего %{size}) будут удалены со шлема. Сохранения в них пропадут, если нет бэкапа."
   uk: "Теки OBB і даних видалених застосунків (%{n}, разом %{size}) буде видалено з шолома. Збереження в них зникнуть, якщо немає резервної копії."
+hs.edit_saves:
+  en: "Edit the game's files..."
+  ru: "Редактировать файлы игры..."
+  uk: "Редагувати файли гри..."
+edit.title:
+  en: "Files of %{name}"
+  ru: "Файлы %{name}"
+  uk: "Файли %{name}"
+edit.back:
+  en: "Apps"
+  ru: "Приложения"
+  uk: "Застосунки"
+edit.reload:
+  en: "Read the files again"
+  ru: "Перечитать файлы"
+  uk: "Перечитати файли"
+edit.save:
+  en: "Save to the headset"
+  ru: "Сохранить на шлем"
+  uk: "Зберегти на шолом"
+edit.save_hint:
+  en: "Stops the game and writes the file. Before the first change the game's saves are backed up, see the Backups tab."
+  ru: "Останавливает игру и записывает файл. Перед первой правкой данные игры сохраняются в бэкап, он появится на вкладке Бэкапы."
+  uk: "Зупиняє гру й записує файл. Перед першою правкою дані гри зберігаються в резервну копію, вона з'явиться на вкладці Резервні копії."
+edit.loading:
+  en: "Reading..."
+  ru: "Читаю..."
+  uk: "Читаю..."
+edit.no_files:
+  en: "No text files found. The game's own files need root, or a debuggable game."
+  ru: "Текстовых файлов не нашлось. К личным файлам игры нужен root или debuggable-игра."
+  uk: "Текстових файлів не знайшлося. До особистих файлів гри потрібен root або debuggable-гра."
+edit.pick:
+  en: "Pick a file on the left"
+  ru: "Выберите файл слева"
+  uk: "Виберіть файл ліворуч"
 hs.save_app_whole:
   en: "Save with progress, to move to another headset..."
   ru: "Сохранить с прогрессом, для переноса на другой шлем..."

@@ -1,5 +1,4 @@
-//! `su` on a rooted headset, from Magisk or another root. Off unless the user
-//! turns it on.
+//! `su` on a rooted headset. Off unless the user turns it on.
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -9,13 +8,8 @@ use std::time::Duration;
 use super::{AdbError, Device};
 
 static ALLOWED: AtomicBool = AtomicBool::new(false);
-/// Magisk takes `su -c <command>`; some other roots take `su <command>` and
-/// treat `-c` as a shell option. Set by the last check that worked.
-static PLAIN_SU: AtomicBool = AtomicBool::new(false);
 /// Serials where `su` worked; a refusal isn't kept, so allowing it later works.
 static FOUND: Mutex<Option<HashSet<String>>> = Mutex::new(None);
-/// Before Magisk 31.1 the first `su` waits for the user to allow Shell on the headset.
-const SU_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub fn allow_root(allowed: bool) {
 	ALLOWED.store(allowed, Ordering::Relaxed);
@@ -24,18 +18,10 @@ pub fn allow_root(allowed: bool) {
 	}
 }
 
-/// `command` run by root, quoted for the device shell.
+/// `command` run by root, quoted for the device shell. This `su` joins its
+/// arguments and runs them as a shell command; it has no `-c`.
 pub(crate) fn su(command: &str) -> String {
-	su_as(PLAIN_SU.load(Ordering::Relaxed), command)
-}
-
-fn su_as(plain: bool, command: &str) -> String {
-	let quoted = shell_words::quote(command);
-	if plain {
-		format!("su {quoted}")
-	} else {
-		format!("su -c {quoted}")
-	}
+	format!("su {}", shell_words::quote(command))
 }
 
 const RESTRICTIONS: &str = "/data/system/users/0/package-restrictions.xml";
@@ -73,31 +59,29 @@ impl Device {
 		if self.root_known() {
 			return true;
 		}
-		let mut refusals = Vec::new();
-		for plain in [
-			PLAIN_SU.load(Ordering::Relaxed),
-			!PLAIN_SU.load(Ordering::Relaxed),
-		] {
-			match self
-				.shell_with_timeout(&su_as(plain, "id"), SU_TIMEOUT)
-				.await
-			{
-				Ok(out) if out.stdout.contains("uid=0") => {
-					tracing::info!(serial = %self.serial(), plain, "root is available");
-					PLAIN_SU.store(plain, Ordering::Relaxed);
-					FOUND
-						.lock()
-						.unwrap_or_else(|e| e.into_inner())
-						.get_or_insert_with(HashSet::new)
-						.insert(self.serial().to_owned());
-					return true;
-				}
-				Ok(out) => refusals.push([out.stderr.trim(), out.stdout.trim()].concat()),
-				Err(e) => refusals.push(e.to_string()),
+		match self.shell(&su("id")).await {
+			Ok(out) if out.stdout.contains("uid=0") => {
+				tracing::info!(serial = %self.serial(), "root is available");
+				FOUND
+					.lock()
+					.unwrap_or_else(|e| e.into_inner())
+					.get_or_insert_with(HashSet::new)
+					.insert(self.serial().to_owned());
+				true
+			}
+			Ok(out) => {
+				tracing::info!(
+					serial = %self.serial(),
+					"no root: {}",
+					[out.stderr.trim(), out.stdout.trim()].concat()
+				);
+				false
+			}
+			Err(e) => {
+				tracing::info!(serial = %self.serial(), "no root: {e}");
+				false
 			}
 		}
-		tracing::info!(serial = %self.serial(), "no root: {}", refusals.join("; "));
-		false
 	}
 }
 
@@ -196,7 +180,7 @@ impl Device {
 			f = shell_words::quote(file),
 			e = shell_words::quote(&expression),
 		);
-		let out = self.shell_with_timeout(&su(&script), SU_TIMEOUT).await?;
+		let out = self.shell(&su(&script)).await?;
 		if out.success() {
 			Ok(())
 		} else {
@@ -239,7 +223,7 @@ impl Device {
 			if [ \"$(head -c 3 \"$f\")\" = ABX ]; then echo ABX; abx2xml \"$f\" \"$t\" >/dev/null && cat \"$t\"; \
 			else echo XML; cat \"$f\"; fi; r=$?; rm -f \"$t\"; exit $r"
 		);
-		let out = self.shell_with_timeout(&su(&script), SU_TIMEOUT).await?;
+		let out = self.shell(&su(&script)).await?;
 		if out.exit_code == Some(3) {
 			return Ok(None);
 		}
@@ -282,28 +266,17 @@ impl Device {
 			"f={f}; b=/data/local/tmp/$(basename \"$f\").qsr-backup; \
 			[ -f \"$b\" ] || cp \"$f\" \"$b\"; {convert} && {copy}"
 		);
-		let mut out = self.shell_with_timeout(&su(&script), SU_TIMEOUT).await?;
+		let mut out = self.shell(&su(&script)).await?;
 		// On Quest root may not open the file for writing, yet deleting it and
 		// creating a new one works; owner, mode and label are put back by hand.
-		if !out.success() && out.stderr.contains("Permission denied") {
+		if !out.success() {
 			tracing::info!("root can't overwrite {file}, replacing it");
 			let replace = format!(
 				"f={f}; b=/data/local/tmp/$(basename \"$f\").qsr-backup; o=$(stat -c %u:%g \"$f\") && m=$(stat -c %a \"$f\") && \
 				c=$(ls -Z \"$f\" | cut -d ' ' -f 1) && rm -f \"$f\" && {{ cp {source} \"$f\" || {{ cp \"$b\" \"$f\"; false; }}; }} && \
 				chown \"$o\" \"$f\" && chmod \"$m\" \"$f\" && {{ chcon \"$c\" \"$f\" || restorecon \"$f\"; }}"
 			);
-			out = self.shell_with_timeout(&su(&replace), SU_TIMEOUT).await?;
-		}
-		// Root may be able to read files of other users but not write them; the
-		// file belongs to system, so system can. Only Magisk's su takes a user.
-		if !out.success()
-			&& out.stderr.contains("Permission denied")
-			&& !PLAIN_SU.load(Ordering::Relaxed)
-		{
-			tracing::info!("root can't write {file}, trying as system");
-			out = self
-				.shell_with_timeout(&format!("{} 1000", su(&copy)), SU_TIMEOUT)
-				.await?;
+			out = self.shell(&su(&replace)).await?;
 		}
 		let _ = self
 			.shell(&su(&format!("rm -f {STAGED} {STAGED}.abx")))
@@ -386,9 +359,8 @@ mod tests {
 
 	#[test]
 	fn quotes_and_maps_paths() {
-		assert_eq!(su_as(false, "id"), "su -c id");
-		assert_eq!(su_as(false, "tar -cf - ."), "su -c 'tar -cf - .'");
-		assert_eq!(su_as(true, "tar -cf - ."), "su 'tar -cf - .'");
+		assert_eq!(su("id"), "su id");
+		assert_eq!(su("tar -cf - ."), "su 'tar -cf - .'");
 		assert_eq!(
 			root_path("/sdcard/Android/data/com.a"),
 			"/data/media/0/Android/data/com.a"
