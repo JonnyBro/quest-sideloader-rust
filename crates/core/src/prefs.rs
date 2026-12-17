@@ -40,6 +40,15 @@ impl PrefKind {
 		}
 	}
 
+	/// What a new value can be.
+	pub const ADDABLE: [Self; 5] = [
+		Self::String,
+		Self::Int,
+		Self::Long,
+		Self::Float,
+		Self::Boolean,
+	];
+
 	pub fn editable(self) -> bool {
 		!matches!(self, Self::Set | Self::Null)
 	}
@@ -76,6 +85,15 @@ pub struct Prefs {
 	/// Unity percent-escapes strings; a file with a plain space or quote in a
 	/// string doesn't, so edits there stay plain too.
 	escaped: bool,
+	/// Unity escapes every name.
+	unity: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddError {
+	NoName,
+	Taken,
+	BadValue,
 }
 
 /// A file the table can show.
@@ -138,7 +156,11 @@ impl Prefs {
 				_ => raw.to_owned(),
 			};
 		}
-		Some(Self { entries, escaped })
+		Some(Self {
+			entries,
+			escaped,
+			unity: is_unity(path),
+		})
 	}
 
 	/// `false`, leaving the value as it was, when its type can't hold it.
@@ -154,6 +176,38 @@ impl Prefs {
 			pref.raw_value = None;
 		}
 		true
+	}
+
+	/// At the end, named the way the file names the rest.
+	pub fn add(&mut self, name: &str, kind: PrefKind, value: &str) -> Result<(), AddError> {
+		if name.is_empty() {
+			return Err(AddError::NoName);
+		}
+		if self.entries.iter().any(|p| p.name == name) {
+			return Err(AddError::Taken);
+		}
+		if !kind.editable() || !kind.accepts(value) {
+			return Err(AddError::BadValue);
+		}
+		self.entries.push(Pref {
+			name: name.to_owned(),
+			kind,
+			value: value.to_owned(),
+			raw_name: if self.unity {
+				escape(name)
+			} else {
+				name.to_owned()
+			},
+			raw_value: None,
+			items: Vec::new(),
+		});
+		Ok(())
+	}
+
+	pub fn remove(&mut self, ix: usize) {
+		if ix < self.entries.len() {
+			self.entries.remove(ix);
+		}
 	}
 
 	/// The file as Android itself writes it.
@@ -276,6 +330,16 @@ mod tests {
 		let written = prefs.to_xml();
 		assert!(written.contains("<string name=\"save\">%7B%22coins%22%3A9000%7D</string>"));
 		assert!(written.contains("<int name=\"Screenmanager%20Fullscreen%20mode\" value=\"0\" />"));
+		assert_eq!(prefs.add("save", PrefKind::Int, "1"), Err(AddError::Taken));
+		assert_eq!(
+			prefs.add("Best Time", PrefKind::Int, "x"),
+			Err(AddError::BadValue)
+		);
+		prefs.add("Best Time", PrefKind::Float, "12.5").unwrap();
+		prefs.remove(0);
+		let written = prefs.to_xml();
+		assert!(written.contains("<float name=\"Best%20Time\" value=\"12.5\" />"));
+		assert!(!written.contains("Screenmanager"));
 	}
 
 	#[test]
