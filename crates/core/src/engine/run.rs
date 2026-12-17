@@ -690,7 +690,12 @@ pub(super) async fn run(
 				package,
 				name,
 			} => state.start_contribution(serial, package, name),
-			Command::SaveApp { serial, app, dest } => {
+			Command::SaveApp {
+				serial,
+				app,
+				dest,
+				with_saves,
+			} => {
 				let id = state.new_task_id();
 				let entry = save_app::spawn(save_app::SaveApp {
 					id,
@@ -699,6 +704,7 @@ pub(super) async fn run(
 					name: app.name,
 					version_code: app.version_code,
 					dest,
+					with_saves,
 					sink: state.sink.clone(),
 				});
 				state.tasks.insert(id, entry);

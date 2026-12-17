@@ -197,6 +197,8 @@ pub enum Command {
 		serial: String,
 		app: AppInfo,
 		dest: PathBuf,
+		/// Also back up the saves into the folder, to move the game whole.
+		with_saves: bool,
 	},
 	HoldUpdates {
 		package: String,

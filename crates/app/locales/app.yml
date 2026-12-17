@@ -2867,6 +2867,10 @@ hs.leftovers_remove_text:
   en: "The OBB and data folders of %{n} uninstalled app(s), %{size} in all, will be deleted from the headset. Saves in them are lost unless you have a backup."
   ru: "Папки OBB и данных удалённых приложений (%{n}, всего %{size}) будут удалены со шлема. Сохранения в них пропадут, если нет бэкапа."
   uk: "Теки OBB і даних видалених застосунків (%{n}, разом %{size}) буде видалено з шолома. Збереження в них зникнуть, якщо немає резервної копії."
+hs.save_app_whole:
+  en: "Save with progress, to move to another headset..."
+  ru: "Сохранить с прогрессом, для переноса на другой шлем..."
+  uk: "Зберегти з прогресом, для перенесення на інший шолом..."
 hs.save_app:
   en: "Save to the computer..."
   ru: "Сохранить на компьютер..."
