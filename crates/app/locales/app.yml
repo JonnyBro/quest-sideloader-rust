@@ -2955,6 +2955,14 @@ edit.pick:
   en: "Pick a file on the left"
   ru: "Выберите файл слева"
   uk: "Виберіть файл ліворуч"
+edit.revert:
+  en: "Restore original"
+  ru: "Вернуть как было"
+  uk: "Повернути як було"
+edit.revert_hint:
+  en: "Puts the file as it was before the first edit from this app into the editor. Press Save to the headset to write it."
+  ru: "Подставляет в редактор файл таким, каким он был до первой правки из этого приложения. Чтобы записать его, нажмите Сохранить на шлем."
+  uk: "Підставляє в редактор файл таким, яким він був до першої правки з цього застосунку. Щоб записати його, натисніть Зберегти на шолом."
 edit.as_table:
   en: "As table"
   ru: "Таблицей"

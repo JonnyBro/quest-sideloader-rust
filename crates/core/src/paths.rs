@@ -93,6 +93,11 @@ impl AppPaths {
 		self.config_dir.join("settings.toml")
 	}
 
+	/// Files as they were before their first edit, by headset.
+	pub fn edit_originals_dir(&self) -> PathBuf {
+		self.data_dir.join("edit-originals")
+	}
+
 	/// App names read from APKs on headsets, by package and version.
 	pub fn app_labels_file(&self) -> PathBuf {
 		self.data_dir.join("app-labels.json")

@@ -16,7 +16,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use quest_sideloader_core::prefs::{PrefKind, Prefs, is_prefs_path};
-use quest_sideloader_core::save_edit::SaveFile;
+use quest_sideloader_core::save_edit::{Opened, SaveFile};
 use quest_sideloader_core::{AppInfo, Command, Engine, format_bytes};
 
 use crate::icons::AppIcon;
@@ -44,6 +44,8 @@ pub struct TextEditor {
 	table: Option<PrefsTable>,
 	/// The user picked text over the table; kept for the next files.
 	as_text: bool,
+	/// The file before its first edit from this app, kept on the PC.
+	original: Option<String>,
 }
 
 struct PrefsTable {
@@ -100,6 +102,7 @@ impl TextEditor {
 			collapsed: Default::default(),
 			table: None,
 			as_text: false,
+			original: None,
 			editor: cx.new(|cx| EditorState::new(window, cx).line_number(true)),
 		}
 	}
@@ -142,21 +145,23 @@ impl TextEditor {
 	pub fn set_text(
 		&mut self,
 		path: &str,
-		result: Result<String, String>,
+		result: Result<Opened, String>,
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) {
 		if self.open.as_deref() != Some(path) {
 			return;
 		}
-		if let Ok(text) = &result {
-			let (text, language) = (text.clone(), language(path, text));
+		self.original = None;
+		if let Ok(opened) = &result {
+			let (text, language) = (opened.text.clone(), language(path, &opened.text));
 			self.editor.update(cx, |e, cx| {
 				e.set_highlighter(language, cx);
 				e.set_value(text, window, cx);
 			});
+			self.original = opened.original.clone();
 		}
-		self.loaded = Some(result);
+		self.loaded = Some(result.map(|o| o.text));
 		self.build_table(window, cx);
 		cx.notify();
 	}
@@ -319,7 +324,30 @@ impl TextEditor {
 		self.saving = false;
 		if ok {
 			let text = self.editor.read(cx).value().to_string();
+			// The engine keeps the first version it overwrote and drops it once
+			// the file is back to it; this follows the same rule.
+			if self.original.is_none()
+				&& let Some(Ok(before)) = &self.loaded
+			{
+				self.original = Some(before.clone());
+			}
+			if self.original.as_deref() == Some(text.as_str()) {
+				self.original = None;
+			}
 			self.loaded = Some(Ok(text));
+		}
+		cx.notify();
+	}
+
+	/// Into the editor only: the user still saves it.
+	fn revert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+		let Some(original) = self.original.clone() else {
+			return;
+		};
+		self.editor
+			.update(cx, |e, cx| e.set_value(original, window, cx));
+		if self.table.is_some() {
+			self.build_table(window, cx);
 		}
 		cx.notify();
 	}
@@ -581,6 +609,11 @@ impl Render for TextEditor {
 	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let theme = cx.theme().clone();
 		let changed = self.changed(cx);
+		let can_revert = matches!(self.loaded, Some(Ok(_)))
+			&& self
+				.original
+				.as_deref()
+				.is_some_and(|o| self.editor.read(cx).value().as_ref() != o);
 		let bad_values =
 			self.showing_table() && self.table.as_ref().is_some_and(|t| !t.invalid.is_empty());
 		let body = match (&self.open, &self.loaded) {
@@ -653,6 +686,16 @@ impl Render for TextEditor {
 					)
 				},
 			)
+			.when(can_revert, |d| {
+				d.child(
+					Button::new("edit-revert")
+						.label(t!("edit.revert"))
+						.ghost()
+						.small()
+						.tooltip(t!("edit.revert_hint"))
+						.on_click(cx.listener(|this, _, window, cx| this.revert(window, cx))),
+				)
+			})
 			.child(
 				Button::new("edit-reload")
 					.icon(Icon::from(AppIcon::Refresh))
