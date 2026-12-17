@@ -451,6 +451,18 @@ eng.restart_to_apply:
   en: "Restart the headset for this to take effect."
   ru: "Перезапустите шлем, чтобы изменение вступило в силу."
   uk: "Перезапустіть шолом, щоб зміна набула чинності."
+eng.offline_on:
+  en: "%{package} has no internet now, until the headset restarts"
+  ru: "У %{package} больше нет интернета, до перезагрузки шлема"
+  uk: "У %{package} більше немає інтернету, до перезавантаження шолома"
+eng.offline_off:
+  en: "%{package} has internet again"
+  ru: "У %{package} снова есть интернет"
+  uk: "У %{package} знову є інтернет"
+eng.offline_failed:
+  en: "couldn't change internet access of %{package}: %{error}"
+  ru: "не удалось изменить доступ %{package} к интернету: %{error}"
+  uk: "не вдалося змінити доступ %{package} до інтернету: %{error}"
 eng.app_blocked:
   en: "%{package} is disabled; it won't update anything until you enable it again"
   ru: "%{package} отключен и ничего не обновит, пока его не включить обратно"

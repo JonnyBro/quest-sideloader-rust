@@ -75,6 +75,18 @@ hs.disabled:
   en: "Disabled"
   ru: "Отключенные"
   uk: "Вимкнені"
+hs.offline_tag:
+  en: "No internet"
+  ru: "Без сети"
+  uk: "Без мережі"
+hs.internet_off:
+  en: "Turn off internet"
+  ru: "Отключить интернет"
+  uk: "Вимкнути інтернет"
+hs.internet_on:
+  en: "Turn on internet"
+  ru: "Включить интернет"
+  uk: "Увімкнути інтернет"
 hs.disabled_tag:
   en: "Disabled"
   ru: "Отключено"

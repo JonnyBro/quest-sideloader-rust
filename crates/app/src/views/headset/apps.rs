@@ -133,9 +133,11 @@ impl HeadsetView {
 		cx: &mut Context<Self>,
 	) -> Vec<AnyElement> {
 		let theme = cx.theme().clone();
+		let root = self.root_works();
 		range
 			.filter_map(|ix| self.rows.get(ix).map(|row| (ix, row)))
 			.map(|(ix, row)| {
+				let offline = root.then_some(row.offline);
 				let cover = match &row.cover {
 					Some(path) => img(path.clone())
 						.w(px(COVER.0))
@@ -201,12 +203,19 @@ impl HeadsetView {
 				let c = self.app_cols;
 				table_row(("app-row", ix), ROW_HEIGHT, &theme)
 					.child(cover)
+					// Beside the name, so the version badge on the right still shows.
 					.child(
-						div()
+						h_flex()
 							.flex_1()
 							.min_w(px(NAME_MIN))
-							.truncate()
-							.child(row.app.name.clone()),
+							.gap_2()
+							.child(div().min_w_0().truncate().child(row.app.name.clone()))
+							.when(row.offline, |d| {
+								d.child(
+									soft_tag(theme.danger, t!("hs.offline_tag").into_owned())
+										.flex_shrink_0(),
+								)
+							}),
 					)
 					.when(c[0], |r| {
 						r.child(
@@ -258,7 +267,7 @@ impl HeadsetView {
 								.children(tag),
 						)
 					})
-					.child(self.app_menu(ix, &row.app, cx.entity().downgrade()))
+					.child(self.app_menu(ix, &row.app, offline, cx.entity().downgrade()))
 					.context_menu({
 						let (engine, app, this) = (
 							self.engine.clone(),
@@ -266,7 +275,9 @@ impl HeadsetView {
 							cx.entity().downgrade(),
 						);
 						let serial = self.serial.clone().unwrap_or_default();
-						move |menu, _, _| app_menu_items(menu, &engine, &serial, &app, this.clone())
+						move |menu, _, _| {
+							app_menu_items(menu, &engine, &serial, &app, offline, this.clone())
+						}
 					})
 					.into_any_element()
 			})
@@ -277,6 +288,7 @@ impl HeadsetView {
 		&self,
 		ix: usize,
 		app: &AppInfo,
+		offline: Option<bool>,
 		this: WeakEntity<Self>,
 	) -> impl IntoElement {
 		let (engine, app) = (self.engine.clone(), app.clone());
@@ -287,7 +299,7 @@ impl HeadsetView {
 			.small()
 			.w(px(MENU_W))
 			.dropdown_menu(move |menu, _, _| {
-				app_menu_items(menu, &engine, &serial, &app, this.clone())
+				app_menu_items(menu, &engine, &serial, &app, offline, this.clone())
 			})
 	}
 
@@ -316,11 +328,13 @@ impl HeadsetView {
 }
 
 /// The actions of an app row, for its "..." button and its right-click menu.
+/// `offline` is `None` without root, which the internet switch needs.
 pub(super) fn app_menu_items(
 	menu: PopupMenu,
 	engine: &Rc<Engine>,
 	serial: &str,
 	app: &AppInfo,
+	offline: Option<bool>,
 	this: WeakEntity<HeadsetView>,
 ) -> PopupMenu {
 	let launch = Command::LaunchApp {
@@ -350,6 +364,19 @@ pub(super) fn app_menu_items(
 				let _ = this.update(cx, |_, cx| cx.emit(event));
 			}),
 		)
+		.when_some(offline, |menu, offline| {
+			let command = Command::SetOffline {
+				serial: serial.to_owned(),
+				package: app.package.clone(),
+				offline: !offline,
+			};
+			let label = if offline {
+				t!("hs.internet_on")
+			} else {
+				t!("hs.internet_off")
+			};
+			menu.item(send_item(engine, label.into(), command))
+		})
 		.separator()
 		.item(send_item(engine, t!("hs.back_up").into(), back_up))
 		.item(

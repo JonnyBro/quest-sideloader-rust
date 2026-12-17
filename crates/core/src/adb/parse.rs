@@ -142,6 +142,10 @@ pub struct Package {
 	pub installed: Option<u64>,
 	/// Switched off with `pm disable-user`: installed but can't run.
 	pub disabled: bool,
+	/// The Linux user the app runs as, when the listing was made with `-U`.
+	pub uid: Option<u32>,
+	/// Cut off from the network by the app's firewall rule; root only.
+	pub offline: bool,
 }
 
 /// Parses `pm list packages --show-versioncode`: `package:com.foo versionCode:123`,
@@ -157,15 +161,19 @@ pub fn parse_packages(text: &str) -> Vec<Package> {
 				Some((apk, name)) => (Some(apk.to_owned()), name.to_owned()),
 				None => (None, rest.split_whitespace().next()?.to_owned()),
 			};
-			let version_code = parts
-				.find_map(|p| p.strip_prefix("versionCode:"))
-				.and_then(|v| v.parse().ok());
+			let rest: Vec<&str> = parts.collect();
+			let field = |key: &str| rest.iter().find_map(|p| p.strip_prefix(key));
+			let version_code = field("versionCode:").and_then(|v| v.parse().ok());
+			// Other users' copies follow after a comma.
+			let uid = field("uid:").and_then(|v| v.split(',').next()?.parse().ok());
 			Some(Package {
 				name,
 				version_code,
 				apk,
 				installed: None,
 				disabled: false,
+				uid,
+				offline: false,
 			})
 		})
 		.collect();
@@ -270,6 +278,8 @@ mod tests {
 					apk: None,
 					installed: None,
 					disabled: false,
+					uid: None,
+					offline: false,
 				},
 				Package {
 					name: "com.b.game".into(),
@@ -277,6 +287,8 @@ mod tests {
 					apk: None,
 					installed: None,
 					disabled: false,
+					uid: None,
+					offline: false,
 				},
 				Package {
 					name: "com.C.nover".into(),
@@ -284,6 +296,8 @@ mod tests {
 					apk: None,
 					installed: None,
 					disabled: false,
+					uid: None,
+					offline: false,
 				},
 			]
 		);
