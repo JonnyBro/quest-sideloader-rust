@@ -792,7 +792,7 @@ impl Device {
 				.map(|c| parse_controllers(&c.stdout))
 				.unwrap_or_default(),
 			root: root.then_some(RootInfo {
-				allowed: super::root::root_allowed(),
+				allowed: super::root_allowed(),
 				granted,
 			}),
 			chips: Box::new(Chips {

@@ -12,6 +12,7 @@ mod library;
 mod messages;
 mod offline;
 mod rename;
+mod root_watch;
 mod run;
 mod save_app;
 mod state;
@@ -150,6 +151,7 @@ struct State {
 	tool_installed: mpsc::UnboundedSender<Tool>,
 	shells: HashMap<u64, tokio::task::AbortHandle>,
 	offline: offline::Shared,
+	rooted: root_watch::Shared,
 	/// `(serial, package)` backed up before their first edit this run.
 	edited: std::collections::HashSet<(String, String)>,
 }

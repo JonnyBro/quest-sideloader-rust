@@ -19,7 +19,7 @@ pub fn allow_root(allowed: bool) {
 }
 
 /// Root is turned on in the settings.
-pub(crate) fn root_allowed() -> bool {
+pub fn root_allowed() -> bool {
 	ALLOWED.load(Ordering::Relaxed)
 }
 
@@ -54,6 +54,13 @@ impl Device {
 				.unwrap_or_else(|e| e.into_inner())
 				.as_ref()
 				.is_some_and(|f| f.contains(self.serial()))
+	}
+
+	/// Drops the cached answer: a restart may have taken root away.
+	pub fn forget_root(&self) {
+		if let Some(found) = FOUND.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+			found.remove(self.serial());
+		}
 	}
 
 	/// Whether root is turned on in the settings and `su` works on this headset.

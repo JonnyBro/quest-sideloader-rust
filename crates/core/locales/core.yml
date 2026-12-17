@@ -487,6 +487,10 @@ eng.restart_to_apply:
   en: "Restart the headset for this to take effect."
   ru: "Перезапустите шлем, чтобы изменение вступило в силу."
   uk: "Перезапустіть шолом, щоб зміна набула чинності."
+eng.root_lost:
+  en: "Root worked on this headset before, but su doesn't answer now. Some roots are gone after a restart. Once it's back, the app picks it up by itself"
+  ru: "Раньше root на этом шлеме работал, а сейчас su не отвечает. Некоторые root пропадают после перезагрузки. Когда он вернётся, приложение подхватит его само"
+  uk: "Раніше root на цьому шоломі працював, а зараз su не відповідає. Деякі root зникають після перезавантаження. Коли він повернеться, застосунок підхопить його сам"
 eng.offline_restored:
   en: "Turned the internet off again after the restart for %{n} app(s): %{apps}"
   ru: "После перезагрузки интернет снова отключён, приложений: %{n} (%{apps})"

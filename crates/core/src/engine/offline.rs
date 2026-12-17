@@ -55,7 +55,8 @@ fn lock(store: &Shared) -> MutexGuard<'_, OfflineApps> {
 	store.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-async fn headset_id(device: &Device) -> Option<String> {
+/// The hardware serial: USB and Wi-Fi serials of one headset differ.
+pub(super) async fn headset_id(device: &Device) -> Option<String> {
 	device
 		.getprop("ro.serialno")
 		.await
