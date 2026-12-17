@@ -127,6 +127,21 @@ pub fn send_item(engine: &Rc<Engine>, label: String, command: Command) -> PopupM
 	})
 }
 
+/// How wide the widest of `texts` is in the window's text style.
+pub fn text_width<'a>(texts: impl IntoIterator<Item = &'a str>, window: &Window) -> Pixels {
+	let style = window.text_style();
+	let size = style.font_size.to_pixels(window.rem_size());
+	texts
+		.into_iter()
+		.map(|text| {
+			window
+				.text_system()
+				.layout_line(text, size, &[style.to_run(text.len())], None)
+				.width
+		})
+		.fold(px(0.), Pixels::max)
+}
+
 pub fn card(title: String, content: impl IntoElement, theme: &Theme) -> Div {
 	v_flex()
 		.gap_3()

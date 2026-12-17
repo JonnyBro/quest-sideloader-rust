@@ -163,6 +163,26 @@ files.n_items:
   en: "%{n} items"
   ru: "%{n} шт."
   uk: "%{n} шт."
+diag.title:
+  en: "Diagnostics"
+  ru: "Диагностика"
+  uk: "Діагностика"
+diag.saving:
+  en: "Saving %{name}"
+  ru: "Сохраняю %{name}"
+  uk: "Зберігаю %{name}"
+diag.crashes:
+  en: "Copying crash reports"
+  ru: "Копирую отчеты о падениях"
+  uk: "Копіюю звіти про падіння"
+diag.no_root:
+  en: "Without root, dmesg, temperature sensors and crash reports from /data/tombstones and /data/anr are left out"
+  ru: "Без root нет dmesg, датчиков температуры и отчетов о падениях из /data/tombstones и /data/anr"
+  uk: "Без root немає dmesg, датчиків температури та звітів про падіння з /data/tombstones і /data/anr"
+diag.saved:
+  en: "Diagnostics saved"
+  ru: "Диагностика сохранена"
+  uk: "Діагностику збережено"
 files.pull_title:
   en: "Download %{name}"
   ru: "Скачать %{name}"

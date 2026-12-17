@@ -519,6 +519,26 @@ hs.quick_actions:
   en: "Quick actions"
   ru: "Быстрые действия"
   uk: "Швидкі дії"
+hs.presets:
+  en: "Presets"
+  ru: "Наборы"
+  uk: "Набори"
+hs.presets_hint:
+  en: "Sets every performance setting at once. Games that set their own values can override them."
+  ru: "Меняет сразу все настройки производительности. Игры, которые задают свои значения, могут их перекрыть."
+  uk: "Змінює одразу всі налаштування продуктивності. Ігри, що задають власні значення, можуть їх перекрити."
+hs.preset_battery:
+  en: "Battery saver: 72 Hz, low CPU and GPU, strong foveation"
+  ru: "Экономия заряда: 72 Гц, низкие CPU и GPU, сильная фовеация"
+  uk: "Економія заряду: 72 Гц, низькі CPU і GPU, сильна фовеація"
+hs.preset_smooth:
+  en: "Smooth: 120 Hz, high CPU and GPU"
+  ru: "Плавность: 120 Гц, высокие CPU и GPU"
+  uk: "Плавність: 120 Гц, високі CPU і GPU"
+hs.preset_quality:
+  en: "Quality: 90 Hz, high CPU and GPU, sharper image, no foveation"
+  ru: "Качество: 90 Гц, высокие CPU и GPU, более четкая картинка, без фовеации"
+  uk: "Якість: 90 Гц, високі CPU і GPU, чіткіша картинка, без фовеації"
 hs.reset_tweaks:
   en: "Reset all"
   ru: "Сбросить все"
@@ -539,6 +559,18 @@ hs.group_system:
   en: "System"
   ru: "Система"
   uk: "Система"
+hs.group_diagnostics:
+  en: "Diagnostics"
+  ru: "Диагностика"
+  uk: "Діагностика"
+hs.save_diagnostics:
+  en: "Save diagnostics"
+  ru: "Сохранить диагностику"
+  uk: "Зберегти діагностику"
+hs.save_diagnostics_hint:
+  en: "Saves the full logcat, system properties, the app list and clock speeds into a folder. With root it also adds dmesg, temperatures and crash reports. Handy when a game keeps crashing."
+  ru: "Сохраняет в папку полный logcat, свойства системы, список приложений и частоты. С root добавляет dmesg, температуры и отчеты о падениях. Пригодится, если игра вылетает."
+  uk: "Зберігає в теку повний logcat, властивості системи, список застосунків і частоти. З root додає dmesg, температури та звіти про падіння. Знадобиться, якщо гра вилітає."
 hs.group_power:
   en: "Power"
   ru: "Питание"
@@ -2503,6 +2535,18 @@ hs.sec_network:
   en: "Connection"
   ru: "Подключение"
   uk: "Підключення"
+hs.sec_chips:
+  en: "Processor"
+  ru: "Процессор"
+  uk: "Процесор"
+hs.sec_sensors:
+  en: "Sensors"
+  ru: "Датчики"
+  uk: "Датчики"
+hs.mhz:
+  en: "MHz"
+  ru: "МГц"
+  uk: "МГц"
 hs.sec_controllers:
   en: "Controllers"
   ru: "Контроллеры"
