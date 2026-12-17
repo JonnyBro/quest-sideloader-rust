@@ -351,7 +351,31 @@ pub(super) fn app_menu_items(
 	};
 	let (uninstall_engine, uninstall_serial, uninstall_app) =
 		(engine.clone(), serial.to_owned(), app.clone());
-	let (save_engine, save_serial, save_app) = (engine.clone(), serial.to_owned(), app.clone());
+	let save_item = |label: SharedString, with_saves: bool| {
+		let (engine, serial, app) = (engine.clone(), serial.to_owned(), app.clone());
+		PopupMenuItem::new(label).on_click(move |_, _, cx| {
+			let picked = cx.prompt_for_paths(PathPromptOptions {
+				files: false,
+				directories: true,
+				multiple: false,
+				prompt: None,
+			});
+			let (engine, serial, app) = (engine.clone(), serial.clone(), app.clone());
+			cx.spawn(async move |_| {
+				if let Ok(Ok(Some(mut paths))) = picked.await
+					&& let Some(dest) = paths.pop()
+				{
+					engine.send(Command::SaveApp {
+						serial,
+						app,
+						dest,
+						with_saves,
+					});
+				}
+			})
+			.detach();
+		})
+	};
 	let log_app = app.clone();
 	menu.item(send_item(engine, t!("hs.launch").into(), launch))
 		.item(send_item(engine, t!("hs.stop").into(), stop))
@@ -379,26 +403,8 @@ pub(super) fn app_menu_items(
 		})
 		.separator()
 		.item(send_item(engine, t!("hs.back_up").into(), back_up))
-		.item(
-			PopupMenuItem::new(t!("hs.save_app")).on_click(move |_, _, cx| {
-				let picked = cx.prompt_for_paths(PathPromptOptions {
-					files: false,
-					directories: true,
-					multiple: false,
-					prompt: None,
-				});
-				let (engine, serial, app) =
-					(save_engine.clone(), save_serial.clone(), save_app.clone());
-				cx.spawn(async move |_| {
-					if let Ok(Ok(Some(mut paths))) = picked.await
-						&& let Some(dest) = paths.pop()
-					{
-						engine.send(Command::SaveApp { serial, app, dest });
-					}
-				})
-				.detach();
-			}),
-		)
+		.item(save_item(t!("hs.save_app").into(), false))
+		.item(save_item(t!("hs.save_app_whole").into(), true))
 		.separator()
 		.item(
 			PopupMenuItem::new(t!("hs.uninstall_button")).on_click(move |_, window, cx| {

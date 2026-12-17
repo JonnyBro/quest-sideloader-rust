@@ -15,6 +15,7 @@ pub(super) struct SaveApp {
 	pub name: String,
 	pub version_code: Option<u64>,
 	pub dest: PathBuf,
+	pub with_saves: bool,
 	pub sink: EventSink,
 }
 
@@ -39,7 +40,12 @@ pub(super) fn spawn(job: SaveApp) -> TaskEntry {
 	let task_tracker = tracker.clone();
 	let handle = tokio::spawn(async move {
 		let dir = free_dir(&job.dest, &folder_title(&job.name, job.version_code));
-		match super::contribute::pull_app(&job.device, &job.package, &dir, 1, &task_tracker).await {
+		let result =
+			super::contribute::pull_app(&job.device, &job.package, &dir, 1, &task_tracker).await;
+		if result.is_ok() && job.with_saves {
+			bundle_saves(&job, &dir, &task_tracker).await;
+		}
+		match result {
 			Ok(_) => task_tracker.finish(
 				TaskState::Done,
 				Some(t!("save.done").into_owned()),
@@ -58,6 +64,27 @@ pub(super) fn spawn(job: SaveApp) -> TaskEntry {
 		tracker,
 		release: None,
 	}
+}
+
+/// A failed backup leaves a warning; the app itself is saved either way.
+async fn bundle_saves(job: &SaveApp, dir: &Path, tracker: &Tracker) {
+	tracker.stage(t!("save.saves"));
+	let progress = |n| tracker.bytes(n, None);
+	let result = crate::saves::back_up(
+		&job.device,
+		&dir.join(crate::saves::BUNDLED_DIR),
+		&job.package,
+		&job.name,
+		job.version_code,
+		&progress,
+	)
+	.await;
+	let warning = match result {
+		Ok(_) => return,
+		Err(crate::saves::SaveError::NothingToBackUp(_)) => t!("save.no_saves").into_owned(),
+		Err(e) => t!("save.saves_failed", error = e).into_owned(),
+	};
+	tracker.report(crate::sideload::run::Update::Warning(warning));
 }
 
 fn folder_title(name: &str, version_code: Option<u64>) -> String {

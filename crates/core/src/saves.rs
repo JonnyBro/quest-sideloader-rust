@@ -10,6 +10,9 @@ use serde::{Deserialize, Serialize};
 use crate::adb::{AdbError, Device, LocalFile, Progress};
 
 const META_FILE: &str = "backup.json";
+/// A saved app folder can carry a backup of its saves here, in the same layout
+/// as the backups folder.
+pub const BUNDLED_DIR: &str = "saves";
 const DATA_DIR: &str = "data";
 /// The app's `/data/data` contents, when it allowed `run-as`.
 const PRIVATE_DIR: &str = "data_private";

@@ -245,6 +245,19 @@ pub(super) async fn install_from(
 		}
 	}
 
+	// Checked before the install, which would make every game look installed.
+	let bundled = match plan.package() {
+		Some(package) => {
+			let (root, package) = (plan.root.clone(), package.to_owned());
+			blocking(move || Ok(bundled_saves(&root, &package))).await?
+		}
+		None => None,
+	};
+	let fresh = match (&bundled, plan.package()) {
+		(Some(_), Some(package)) => ctx.device.apk_path(package).await.is_err(),
+		_ => false,
+	};
+
 	let report = |u| tracker.report(u);
 	let result = match actions {
 		Some(actions) => run::run_script(&ctx.device, &actions, ctx.streaming, &report).await,
@@ -274,8 +287,87 @@ pub(super) async fn install_from(
 			tracker.update(|s| s.broken_stream = Some(broken), true);
 			Err(e)
 		}
+		Ok(()) => {
+			if let (Some(backup), Some(package)) = (bundled, plan.package()) {
+				use_bundled_saves(ctx, tracker, backup, package, fresh).await;
+			}
+			Ok(())
+		}
 		other => other,
 	}
+}
+
+/// The newest backup of `package` in the folder's `saves`, from "move whole".
+fn bundled_saves(root: &Path, package: &str) -> Option<crate::saves::Backup> {
+	crate::saves::list(&root.join(crate::saves::BUNDLED_DIR))
+		.into_iter()
+		.filter(|b| b.meta.package == package)
+		.max_by_key(|b| b.meta.created)
+}
+
+/// A game that was already on the headset keeps its own progress; the saves
+/// that came along go to the backups instead, to restore by hand.
+async fn use_bundled_saves(
+	ctx: &InstallContext,
+	tracker: &Tracker,
+	backup: crate::saves::Backup,
+	package: &str,
+	fresh: bool,
+) {
+	if fresh {
+		tracker.stage(t!("inst.restoring_saves"));
+		let progress = |n| tracker.bytes(n, Some(backup.meta.bytes));
+		if let Err(e) = crate::saves::restore(&ctx.device, &backup, package, &progress).await {
+			tracker.report(run::Update::Warning(
+				t!("inst.saves_not_restored", error = e).into_owned(),
+			));
+		}
+		return;
+	}
+	let Some(root) = &ctx.backups else {
+		tracker.report(run::Update::Warning(t!("inst.saves_skipped").into_owned()));
+		return;
+	};
+	let target = root
+		.join(&backup.meta.package)
+		.join(backup.meta.created.to_string());
+	let from = backup.dir.clone();
+	let copy_to = target.clone();
+	let copied = blocking(move || {
+		if !copy_to.exists() {
+			copy_dir(&from, &copy_to).map_err(|source| SideloadError::Io {
+				path: copy_to.clone(),
+				source,
+			})?;
+		}
+		Ok(())
+	})
+	.await;
+	match copied {
+		Ok(()) => {
+			ctx.sink.emit(Event::BackupsChanged);
+			tracker.report(run::Update::Warning(
+				t!("inst.saves_to_backups").into_owned(),
+			));
+		}
+		Err(e) => tracker.report(run::Update::Warning(
+			t!("inst.saves_not_restored", error = e).into_owned(),
+		)),
+	}
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+	std::fs::create_dir_all(to)?;
+	for entry in std::fs::read_dir(from)? {
+		let entry = entry?;
+		let target = to.join(entry.file_name());
+		if entry.file_type()?.is_dir() {
+			copy_dir(&entry.path(), &target)?;
+		} else {
+			std::fs::copy(entry.path(), &target)?;
+		}
+	}
+	Ok(())
 }
 
 /// A failed backup only leaves a warning.

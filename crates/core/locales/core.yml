@@ -119,6 +119,18 @@ up.no_space:
   en: "not enough free space on this computer: need about %{need}, have %{have}"
   ru: "на компьютере не хватает места: нужно около %{need}, свободно %{have}"
   uk: "на комп'ютері не вистачає місця: потрібно близько %{need}, вільно %{have}"
+save.saves:
+  en: "Backing up the saves"
+  ru: "Сохраняю данные игры"
+  uk: "Зберігаю дані гри"
+save.no_saves:
+  en: "The app has no saves to take along"
+  ru: "У приложения нет сохранений, которые можно взять с собой"
+  uk: "У застосунку немає збережень, які можна взяти з собою"
+save.saves_failed:
+  en: "The app is saved, but its saves aren't: %{error}"
+  ru: "Приложение сохранено, а его сохранения нет: %{error}"
+  uk: "Застосунок збережено, а його збереження ні: %{error}"
 save.done:
   en: "Saved to the computer"
   ru: "Сохранено на компьютер"
@@ -1135,6 +1147,22 @@ inst.backing_up:
   en: "Backing up the saves of the installed version"
   ru: "Бэкап сохранений установленной версии"
   uk: "Резервна копія збережень встановленої версії"
+inst.restoring_saves:
+  en: "Restoring the saves that came with the game"
+  ru: "Восстанавливаю сохранения, которые были вместе с игрой"
+  uk: "Відновлюю збереження, що були разом із грою"
+inst.saves_not_restored:
+  en: "The game is installed, but its saves aren't restored: %{error}"
+  ru: "Игра установлена, но ее сохранения не восстановлены: %{error}"
+  uk: "Гру встановлено, але її збереження не відновлено: %{error}"
+inst.saves_to_backups:
+  en: "The game was already installed, so its own saves stay. The saves from the folder are on the Backups tab, restore them there if you need them."
+  ru: "Игра уже была установлена, поэтому ее сохранения остались как есть. Сохранения из папки лежат на вкладке Бэкапы, восстановите их оттуда, если нужно."
+  uk: "Гру вже було встановлено, тому її збереження лишилися як є. Збереження з теки лежать на вкладці Резервні копії, відновіть їх звідти, якщо треба."
+inst.saves_skipped:
+  en: "The game was already installed, so the saves from the folder weren't restored"
+  ru: "Игра уже была установлена, поэтому сохранения из папки не восстановлены"
+  uk: "Гру вже було встановлено, тому збереження з теки не відновлено"
 inst.backup_failed:
   en: "Couldn't back up the saves before updating, installing anyway: %{error}"
   ru: "Не удалось сделать бэкап сохранений перед обновлением, установка продолжена: %{error}"
