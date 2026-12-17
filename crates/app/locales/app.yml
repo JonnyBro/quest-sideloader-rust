@@ -2547,6 +2547,34 @@ hs.root_granted:
   en: "access allowed"
   ru: "доступ разрешён"
   uk: "доступ дозволено"
+hs.root_denied:
+  en: "access not granted"
+  ru: "доступ не выдан"
+  uk: "доступ не надано"
+hs.root_off:
+  en: "off in the settings"
+  ru: "выключен в настройках"
+  uk: "вимкнено в налаштуваннях"
+hs.clear_caches:
+  en: "Clear app caches"
+  ru: "Очистить кэш приложений"
+  uk: "Очистити кеш застосунків"
+hs.clear_caches_hint:
+  en: "Empties the cache of every app. Without root the system decides which private caches go."
+  ru: "Очищает кэш всех приложений. Без root система сама решает, какой внутренний кэш удалить."
+  uk: "Очищає кеш усіх застосунків. Без root система сама вирішує, який внутрішній кеш видалити."
+hs.clear_caches_title:
+  en: "Clear app caches?"
+  ru: "Очистить кэш приложений?"
+  uk: "Очистити кеш застосунків?"
+hs.clear_caches_text:
+  en: "Saves and settings stay. Some apps will load slower the first time, and games may download their extra content again."
+  ru: "Сохранения и настройки останутся. Некоторые приложения в первый раз запустятся медленнее, а игры могут заново скачать дополнительные файлы."
+  uk: "Збереження й налаштування залишаться. Деякі застосунки першого разу запустяться повільніше, а ігри можуть знову завантажити додаткові файли."
+hs.clear_caches_ok:
+  en: "Clear"
+  ru: "Очистить"
+  uk: "Очистити"
 hs.display:
   en: "Display"
   ru: "Дисплей"

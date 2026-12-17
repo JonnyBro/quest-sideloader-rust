@@ -7,6 +7,8 @@ pub enum Command {
 	RefreshHeadset(String),
 	/// Answered with [`Event::Leftovers`].
 	FindLeftovers(String),
+	/// Empty the caches of every app, then refresh the details.
+	ClearCaches(String),
 	/// Delete the OBB and data folders of uninstalled apps, then look again.
 	RemoveLeftovers {
 		serial: String,

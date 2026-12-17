@@ -232,6 +232,19 @@ pub(super) async fn run(
 					sink.emit(Event::Leftovers { serial, result });
 				});
 			}
+			Command::ClearCaches(serial) => {
+				let (device, sink) = (state.adb.device(serial), state.sink.clone());
+				tokio::spawn(async move {
+					match device.clear_caches().await {
+						Ok(freed) => sink.emit(Event::Notice(
+							t!("eng.caches_cleared", size = crate::format_bytes(freed))
+								.into_owned(),
+						)),
+						Err(e) => sink.emit(Event::Error(e.to_string())),
+					}
+					send_headset_details(&device, &sink).await;
+				});
+			}
 			Command::RefreshHeadset(serial) => {
 				let (device, sink) = (state.adb.device(serial), state.sink.clone());
 				tokio::spawn(async move { send_headset_details(&device, &sink).await });

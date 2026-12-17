@@ -1191,6 +1191,10 @@ inst.backup_failed:
   en: "Couldn't back up the saves before updating, installing anyway: %{error}"
   ru: "Не удалось сделать бэкап сохранений перед обновлением, установка продолжена: %{error}"
   uk: "Не вдалося зробити резервну копію збережень перед оновленням, встановлення продовжено: %{error}"
+eng.caches_cleared:
+  en: "App caches cleared, %{size} freed"
+  ru: "Кэш приложений очищен, освобождено %{size}"
+  uk: "Кеш застосунків очищено, звільнено %{size}"
 eng.leftovers_removed:
   en: "Removed the leftovers of %{n} app(s)"
   ru: "Удалены остатки приложений: %{n}"

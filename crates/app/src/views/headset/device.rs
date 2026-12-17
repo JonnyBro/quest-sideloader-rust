@@ -211,10 +211,12 @@ impl HeadsetView {
 				system.push((t!("hs.security_patch").into(), p.clone(), true));
 			}
 			if let Some(r) = &d.root {
-				let mut text = t!("hs.root_su").into_owned();
-				if r.granted {
-					text.push_str(&format!(", {}", t!("hs.root_granted")));
-				}
+				let state = match (r.allowed, r.granted) {
+					(_, true) => t!("hs.root_granted"),
+					(true, false) => t!("hs.root_denied"),
+					(false, _) => t!("hs.root_off"),
+				};
+				let text = format!("{}, {state}", t!("hs.root_su"));
 				system.push((t!("hs.root").into(), text, false));
 			}
 			if let Some(size) = &d.display {
@@ -612,7 +614,32 @@ impl HeadsetView {
 			.child(block_button(Blockable::OsUpdates))
 			.child(block_button(Blockable::Store))
 			.child(self.proximity_menu())
-			.child(self.app_safety_menu());
+			.child(self.app_safety_menu())
+			.child({
+				let (engine, serial) = (self.engine.clone(), self.serial.clone());
+				Button::new("clear-caches")
+					.label(t!("hs.clear_caches"))
+					.outline()
+					.small()
+					.tooltip(t!("hs.clear_caches_hint"))
+					.on_click(move |_, window, cx| {
+						let Some(serial) = serial.clone() else {
+							return;
+						};
+						confirm(
+							&engine,
+							Confirm {
+								title: t!("hs.clear_caches_title").into_owned(),
+								text: t!("hs.clear_caches_text").into_owned(),
+								ok: t!("hs.clear_caches_ok").into_owned(),
+								danger: false,
+							},
+							Command::ClearCaches(serial),
+							window,
+							cx,
+						);
+					})
+			});
 		let group = |label: Cow<'static, str>, buttons: Div| {
 			h_flex()
 				.gap_4()

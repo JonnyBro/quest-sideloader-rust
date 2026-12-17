@@ -18,6 +18,11 @@ pub fn allow_root(allowed: bool) {
 	}
 }
 
+/// Root is turned on in the settings.
+pub(crate) fn root_allowed() -> bool {
+	ALLOWED.load(Ordering::Relaxed)
+}
+
 /// `command` run by root, quoted for the device shell. This `su` joins its
 /// arguments and runs them as a shell command; it has no `-c`.
 pub(crate) fn su(command: &str) -> String {
