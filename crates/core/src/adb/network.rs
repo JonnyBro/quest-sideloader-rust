@@ -1,5 +1,6 @@
 //! Cutting single apps off from the network with the kernel firewall. Needs
-//! root; the rules last until the headset restarts.
+//! root; the rules last until the headset restarts, so the engine puts them
+//! back on connect.
 
 use super::{AdbError, Device};
 
@@ -49,6 +50,32 @@ impl Device {
 			)));
 		}
 		Ok(())
+	}
+
+	/// Puts back the missing rules of `packages`. Returns the apps cut off
+	/// again and the ones no longer installed.
+	pub async fn restore_offline(
+		&self,
+		packages: &[String],
+	) -> Result<(Vec<String>, Vec<String>), AdbError> {
+		let installed = super::parse::parse_packages(&self.shell_ok("pm list packages -U").await?);
+		let blocked = self.offline_uids().await?;
+		let (mut restored, mut gone) = (Vec::new(), Vec::new());
+		for package in packages {
+			match installed
+				.iter()
+				.find(|p| &p.name == package)
+				.and_then(|p| p.uid)
+			{
+				None => gone.push(package.clone()),
+				Some(uid) if blocked.contains(&uid) => {}
+				Some(_) => {
+					self.set_offline(package, true).await?;
+					restored.push(package.clone());
+				}
+			}
+		}
+		Ok((restored, gone))
 	}
 
 	async fn uid_of(&self, package: &str) -> Result<u32, AdbError> {

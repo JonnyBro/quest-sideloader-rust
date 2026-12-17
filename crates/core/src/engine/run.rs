@@ -45,7 +45,8 @@ pub(super) async fn run(
 	crate::proxy::apply(&settings.proxy);
 	crate::adb::allow_root(settings.use_root);
 	let adb = AdbServer::with_port(settings.adb_path.clone(), adb_port);
-	let tracker = devices::spawn_tracker(adb.clone(), sink.clone());
+	let offline = offline::OfflineApps::load(paths.offline_apps_file());
+	let tracker = devices::spawn_tracker(adb.clone(), sink.clone(), offline.clone());
 	let mut library = library::Library::new(
 		settings.rclone_path.clone(),
 		paths.catalog_dir(),
@@ -72,6 +73,7 @@ pub(super) async fn run(
 		tracker,
 		tasks: HashMap::new(),
 		edited: Default::default(),
+		offline,
 		next_task: 0,
 		device_locks: install::DeviceLocks::default(),
 		library,
@@ -657,16 +659,20 @@ pub(super) async fn run(
 				offline,
 			} => {
 				let (device, sink) = (state.adb.device(serial), state.sink.clone());
+				let store = state.offline.clone();
 				tokio::spawn(async move {
 					match device.set_offline(&package, offline).await {
-						Ok(()) => sink.emit(Event::Notice(
-							if offline {
-								t!("eng.offline_on", package = package)
-							} else {
-								t!("eng.offline_off", package = package)
-							}
-							.into_owned(),
-						)),
+						Ok(()) => {
+							offline::remember(&device, &store, &package, offline).await;
+							sink.emit(Event::Notice(
+								if offline {
+									t!("eng.offline_on", package = package)
+								} else {
+									t!("eng.offline_off", package = package)
+								}
+								.into_owned(),
+							));
+						}
 						Err(e) => sink.emit(Event::Error(
 							t!("eng.offline_failed", package = package, error = e).into_owned(),
 						)),

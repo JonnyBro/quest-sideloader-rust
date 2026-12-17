@@ -487,10 +487,22 @@ eng.restart_to_apply:
   en: "Restart the headset for this to take effect."
   ru: "Перезапустите шлем, чтобы изменение вступило в силу."
   uk: "Перезапустіть шолом, щоб зміна набула чинності."
+eng.offline_restored:
+  en: "Turned the internet off again after the restart for %{n} app(s): %{apps}"
+  ru: "После перезагрузки интернет снова отключён, приложений: %{n} (%{apps})"
+  uk: "Після перезавантаження інтернет знову вимкнено, застосунків: %{n} (%{apps})"
+eng.offline_no_root:
+  en: "%{n} app(s) on this headset should have no internet, but root isn't available. After a restart they're online again"
+  ru: "На этом шлеме у приложений должен быть отключён интернет (%{n}), но root недоступен. После перезагрузки они снова в сети"
+  uk: "На цьому шоломі в застосунків має бути вимкнено інтернет (%{n}), але root недоступний. Після перезавантаження вони знову в мережі"
+eng.offline_restore_failed:
+  en: "Couldn't turn the internet off for apps again after the restart: %{error}"
+  ru: "Не удалось снова отключить интернет приложениям после перезагрузки: %{error}"
+  uk: "Не вдалося знову вимкнути інтернет застосункам після перезавантаження: %{error}"
 eng.offline_on:
-  en: "%{package} has no internet now, until the headset restarts"
-  ru: "У %{package} больше нет интернета, до перезагрузки шлема"
-  uk: "У %{package} більше немає інтернету, до перезавантаження шолома"
+  en: "%{package} has no internet now. After a restart the rule comes back once the headset connects here"
+  ru: "У %{package} больше нет интернета. После перезагрузки правило вернётся, когда шлем подключится к приложению"
+  uk: "У %{package} більше немає інтернету. Після перезавантаження правило повернеться, коли шолом підключиться до застосунку"
 eng.offline_off:
   en: "%{package} has internet again"
   ru: "У %{package} снова есть интернет"
