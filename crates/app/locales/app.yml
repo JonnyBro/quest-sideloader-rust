@@ -355,6 +355,14 @@ hs.tools:
   en: "Tools"
   ru: "Инструменты"
   uk: "Інструменти"
+hs.back_up_all:
+  en: "Back up all apps (%{n})"
+  ru: "Бэкап всех приложений (%{n})"
+  uk: "Резервна копія всіх застосунків (%{n})"
+hs.back_up_all_hint:
+  en: "Backs up the saves of every installed app except system ones, one after another. Apps with nothing to save are skipped. Without root only the files in Android/data and the private data of debuggable apps get in."
+  ru: "По очереди сохраняет данные всех установленных приложений, кроме системных. Приложения, где нечего сохранять, пропускаются. Без root в бэкап попадают только файлы из Android/data и личные данные debuggable-приложений."
+  uk: "По черзі зберігає дані всіх встановлених застосунків, крім системних. Застосунки, де нічого зберігати, пропускаються. Без root до копії потрапляють лише файли з Android/data та особисті дані debuggable-застосунків."
 hs.no_backups:
   en: "No backups yet. Back up an app's saves from its menu on the Apps tab."
   ru: "Бэкапов пока нет. Сохранить бэкап можно из меню приложения на вкладке Приложения."

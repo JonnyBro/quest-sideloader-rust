@@ -30,6 +30,11 @@ pub enum Command {
 		serial: String,
 		app: AppInfo,
 	},
+	/// One task backs up every app in turn; apps with nothing to save are skipped.
+	BackUpAll {
+		serial: String,
+		apps: Vec<AppInfo>,
+	},
 	RestoreBackup {
 		serial: String,
 		backup: crate::saves::Backup,

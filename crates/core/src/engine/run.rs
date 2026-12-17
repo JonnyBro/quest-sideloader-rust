@@ -359,6 +359,17 @@ pub(super) async fn run(
 				);
 				state.tasks.insert(id, entry);
 			}
+			Command::BackUpAll { serial, apps } => {
+				let id = state.new_task_id();
+				let entry = headset::spawn_backup_all(
+					id,
+					state.adb.device(serial),
+					state.paths.backups_dir(),
+					apps.into_iter().map(Into::into).collect(),
+					state.sink.clone(),
+				);
+				state.tasks.insert(id, entry);
+			}
 			Command::RestoreBackup {
 				serial,
 				backup,

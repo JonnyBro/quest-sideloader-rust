@@ -184,6 +184,81 @@ pub(super) fn spawn_backup(
 	entry(handle, tracker)
 }
 
+pub(super) fn spawn_backup_all(
+	id: u64,
+	device: Device,
+	root: PathBuf,
+	apps: Vec<AppRef>,
+	sink: EventSink,
+) -> TaskEntry {
+	let tracker = tracker(
+		id,
+		TaskKind::Backup,
+		&device,
+		t!("hs.back_up_all_title", n = apps.len()).into_owned(),
+		&sink,
+	);
+	let t = tracker.clone();
+	let handle = tokio::spawn(async move {
+		let total = apps.len();
+		let (mut saved, mut empty, mut failed) = (0, 0, 0);
+		for (ix, app) in apps.iter().enumerate() {
+			t.stage(t!(
+				"hs.back_up_all_stage",
+				n = ix + 1,
+				total = total,
+				name = app.name
+			));
+			t.update(|s| s.progress = Some(ix as f32 / total.max(1) as f32), true);
+			let result = saves::back_up(
+				&device,
+				&root,
+				&app.package,
+				&app.name,
+				app.version_code,
+				&|_| {},
+			)
+			.await;
+			match result {
+				Ok(backup) => {
+					saved += 1;
+					if let Some(save) = backup
+						.meta
+						.skipped
+						.iter()
+						.find(|p| saves::looks_like_save(p))
+					{
+						t.report(Update::Warning(format!(
+							"{}: {}",
+							app.name,
+							t!("hs.save_unreadable", file = save)
+						)));
+					}
+				}
+				Err(saves::SaveError::NothingToBackUp(_)) => empty += 1,
+				Err(e) => {
+					failed += 1;
+					t.report(Update::Warning(format!("{}: {e}", app.name)));
+				}
+			}
+		}
+		let summary = t!(
+			"hs.backed_up_all",
+			saved = saved,
+			empty = empty,
+			failed = failed
+		)
+		.into_owned();
+		let result = if saved == 0 && failed > 0 {
+			Err(summary)
+		} else {
+			Ok(summary)
+		};
+		finish(&t, result, &sink, &device);
+	});
+	entry(handle, tracker)
+}
+
 /// `package` is where the saves go: the backed-up app or another one.
 pub(super) fn spawn_restore(
 	id: u64,
