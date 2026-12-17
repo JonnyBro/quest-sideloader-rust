@@ -230,7 +230,7 @@ impl CatalogView {
 
 	pub(super) fn grid(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
 		let details = if self.selected.is_some() {
-			DETAILS_WIDTH
+			self.details_width
 		} else {
 			0.
 		};

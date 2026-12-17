@@ -57,6 +57,8 @@ use quest_sideloader_core::rename::KeyStore;
 
 const LOGS_HEIGHT: f32 = 300.;
 const TASKS_WIDTH: f32 = 440.;
+const LOGS_HEIGHTS: (f32, f32) = (120., 900.);
+const TASKS_WIDTHS: (f32, f32) = (240., 900.);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tab {
@@ -138,6 +140,8 @@ pub struct Shell {
 	pc_free_checked: Option<std::time::Instant>,
 	logs: LogBuffer,
 	logs_open: bool,
+	logs_height: f32,
+	tasks_width: f32,
 	logs_seen: u64,
 	log_lines: usize,
 	log_level: LogLevel,
@@ -397,6 +401,14 @@ impl Shell {
 			pc_free_checked: None,
 			logs,
 			logs_open: ui.logs_open,
+			logs_height: ui
+				.logs_height
+				.unwrap_or(LOGS_HEIGHT)
+				.clamp(LOGS_HEIGHTS.0, LOGS_HEIGHTS.1),
+			tasks_width: ui
+				.tasks_width
+				.unwrap_or(TASKS_WIDTH)
+				.clamp(TASKS_WIDTHS.0, TASKS_WIDTHS.1),
 			logs_seen: 0,
 			log_lines: 0,
 			log_level: LogLevel::Trace,
@@ -550,6 +562,8 @@ impl Shell {
 			window: Some(SavedBounds::from_window(bounds)),
 			tab: Some(self.tab),
 			logs_open: self.logs_open,
+			logs_height: Some(self.logs_height),
+			tasks_width: Some(self.tasks_width),
 			scale: Some(crate::theme::scale(cx)),
 			advanced_folded: self.advanced_folded,
 			last_wireless: self.last_wireless.clone(),

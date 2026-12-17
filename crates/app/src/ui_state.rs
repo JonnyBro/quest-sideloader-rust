@@ -50,6 +50,8 @@ pub struct UiState {
 	pub window: Option<SavedBounds>,
 	pub tab: Option<Tab>,
 	pub logs_open: bool,
+	pub logs_height: Option<f32>,
+	pub tasks_width: Option<f32>,
 	/// 1.0 by default.
 	pub scale: Option<f32>,
 	pub advanced_folded: bool,

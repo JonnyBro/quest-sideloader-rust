@@ -80,11 +80,17 @@ impl CatalogView {
 			None => t!("lib.connect_install"),
 		};
 		let note = catalog.note(&game.release_name);
-		let thumb_w = DETAILS_WIDTH - 32.;
+		let thumb_w = self.details_width - 32.;
 		Some(
 			v_flex()
-				.w(px(DETAILS_WIDTH))
+				.relative()
+				.w(px(self.details_width))
 				.flex_shrink_0()
+				.child(edge_handle(
+					"details-edge",
+					Axis::Horizontal,
+					HandleEdge::Leading,
+				))
 				.h_full()
 				.border_l_1()
 				.border_color(theme.border)

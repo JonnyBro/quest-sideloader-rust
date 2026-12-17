@@ -68,6 +68,32 @@ pub fn removable(path: &str) -> bool {
 	valid_path(path) && path.matches('/').count() >= 2 && !GUARDED.contains(&path)
 }
 
+/// Games keep some saves as gzipped JSON; the editor shows them unpacked.
+pub fn gzipped(path: &str) -> bool {
+	path.to_ascii_lowercase().ends_with(".gz")
+}
+
+/// The device command that prints `path` as text.
+pub(crate) fn cat_text(path: &str) -> String {
+	let q = shell_words::quote(path);
+	if gzipped(path) {
+		format!("gzip -dc {q}")
+	} else {
+		format!("cat {q}")
+	}
+}
+
+/// What goes into the file for `text`: packed again for a gzipped one.
+pub(crate) fn file_bytes(path: &str, text: &str) -> std::io::Result<Vec<u8>> {
+	if !gzipped(path) {
+		return Ok(text.as_bytes().to_vec());
+	}
+	use std::io::Write;
+	let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+	encoder.write_all(text.as_bytes())?;
+	encoder.finish()
+}
+
 /// A single file or folder name, not a path.
 pub fn valid_name(name: &str) -> bool {
 	!name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\0'])
@@ -201,7 +227,8 @@ impl Device {
 		let script = |path: &str| {
 			let q = shell_words::quote(path);
 			format!(
-				"s=$(stat -L -c %s {q}) || exit 1; [ \"$s\" -le {TEXT_LIMIT} ] || exit 4; cat {q}"
+				"s=$(stat -L -c %s {q}) || exit 1; [ \"$s\" -le {TEXT_LIMIT} ] || exit 4; {}",
+				cat_text(path)
 			)
 		};
 		let mut out = if in_storage(path) {
@@ -237,19 +264,53 @@ impl Device {
 			return Err(AdbError::Protocol(format!("refusing to write {path}")));
 		}
 		let local = std::env::temp_dir().join(format!("qsr-text-{}.txt", std::process::id()));
-		tokio::fs::write(&local, text)
+		let bytes = file_bytes(path, text).map_err(|source| AdbError::LocalIo {
+			path: local.clone(),
+			source,
+		})?;
+		tokio::fs::write(&local, bytes)
 			.await
 			.map_err(|source| AdbError::LocalIo {
 				path: local.clone(),
 				source,
 			})?;
-		let pushed = self.push_as_root(&local, dir, name, &|_| {}).await;
+		let mut written = self.overwrite(&local, path).await;
+		if let Err(e) = &written {
+			tracing::info!("couldn't overwrite {path} in place ({e}), replacing it");
+			written = self.push_as_root(&local, dir, name, &|_| {}).await;
+		}
 		let _ = tokio::fs::remove_file(&local).await;
-		pushed?;
+		written?;
 		if self.read_text(path).await? != text {
 			return Err(AdbError::Server(t!("edit.not_written").into_owned()));
 		}
 		Ok(())
+	}
+
+	/// Pours `local` into the existing file at `path`: it stays the same file,
+	/// with its owner, group, mode and label. As root only when the shell may
+	/// not; fails for a file that isn't there yet.
+	pub(crate) async fn overwrite(&self, local: &Path, path: &str) -> Result<(), AdbError> {
+		const STAGED: &str = "/data/local/tmp/qsr-overwrite";
+		self.push(local, STAGED, &|_| {}).await?;
+		let script = |path: &str| {
+			let q = shell_words::quote(path);
+			format!("[ -f {q} ] && cat {STAGED} > {q}")
+		};
+		let mut out = self.shell(&script(path)).await?;
+		if !out.success() && self.has_root().await {
+			out = self
+				.shell(&super::su(&script(&super::root_path(path))))
+				.await?;
+		}
+		let _ = self.shell(&format!("rm -f {STAGED}")).await;
+		if out.success() {
+			Ok(())
+		} else {
+			Err(AdbError::Server(
+				[out.stderr.trim(), out.stdout.trim()].concat(),
+			))
+		}
 	}
 
 	/// Root uploads land in a staging folder first, then root copies them into
