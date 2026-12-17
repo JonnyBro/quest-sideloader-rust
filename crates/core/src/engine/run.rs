@@ -674,6 +674,32 @@ pub(super) async fn run(
 					});
 				});
 			}
+			Command::ReadTextFile { serial, path } => {
+				let (device, sink) = (state.adb.device(serial), state.sink.clone());
+				tokio::spawn(async move {
+					let result = device.read_text(&path).await.map_err(|e| e.to_string());
+					sink.emit(Event::TextFile {
+						serial: device.serial().to_owned(),
+						path,
+						result,
+					});
+				});
+			}
+			Command::WriteTextFile { serial, path, text } => {
+				let (device, sink) = (state.adb.device(serial), state.sink.clone());
+				tokio::spawn(async move {
+					let result = device.write_text(&path, &text).await;
+					match &result {
+						Ok(()) => sink.emit(Event::Notice(t!("edit.saved").into_owned())),
+						Err(e) => sink.emit(Event::Error(e.to_string())),
+					}
+					sink.emit(Event::TextFileWritten {
+						serial: device.serial().to_owned(),
+						path,
+						ok: result.is_ok(),
+					});
+				});
+			}
 			Command::ReadSaveFile {
 				serial,
 				package,
@@ -684,7 +710,7 @@ pub(super) async fn run(
 					let result = crate::save_edit::read(&device, &package, &path)
 						.await
 						.map_err(|e| e.to_string());
-					sink.emit(Event::SaveFileText {
+					sink.emit(Event::TextFile {
 						serial: device.serial().to_owned(),
 						path,
 						result,
@@ -731,7 +757,7 @@ pub(super) async fn run(
 						Ok(()) => sink.emit(Event::Notice(t!("edit.saved").into_owned())),
 						Err(e) => sink.emit(Event::Error(e.clone())),
 					}
-					sink.emit(Event::SaveFileWritten {
+					sink.emit(Event::TextFileWritten {
 						serial: device.serial().to_owned(),
 						path,
 						ok: result.is_ok(),

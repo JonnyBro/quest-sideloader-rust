@@ -158,7 +158,18 @@ pub enum Command {
 		serial: String,
 		package: String,
 	},
-	/// Answered with [`Event::SaveFileText`].
+	/// Any file, through root where the shell can't; answered with [`Event::TextFile`].
+	ReadTextFile {
+		serial: String,
+		path: String,
+	},
+	/// Answered with [`Event::TextFileWritten`].
+	WriteTextFile {
+		serial: String,
+		path: String,
+		text: String,
+	},
+	/// Answered with [`Event::TextFile`].
 	ReadSaveFile {
 		serial: String,
 		package: String,
@@ -358,12 +369,12 @@ pub enum Event {
 		package: String,
 		result: std::result::Result<Vec<crate::save_edit::SaveFile>, String>,
 	},
-	SaveFileText {
+	TextFile {
 		serial: String,
 		path: String,
 		result: std::result::Result<String, String>,
 	},
-	SaveFileWritten {
+	TextFileWritten {
 		serial: String,
 		path: String,
 		ok: bool,

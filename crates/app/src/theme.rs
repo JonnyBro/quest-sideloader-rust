@@ -163,3 +163,28 @@ pub trait Mono: Styled + Sized {
 }
 
 impl<T: Styled> Mono for T {}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use ::core::prelude::v1::test;
+	use gpui_kit::component::ThemeSet;
+
+	/// gpui-component skips unreadable themes silently and gives the editor
+	/// light colors when a theme has no highlight block.
+	#[test]
+	fn bundled_themes_have_editor_colors() {
+		let set: ThemeSet = serde_json::from_str(THEMES).expect("themes.json parses");
+		assert!(!set.themes.is_empty());
+		for theme in &set.themes {
+			assert!(
+				theme
+					.highlight
+					.as_ref()
+					.is_some_and(|h| h.editor_background.is_some()),
+				"{} has no editor colors",
+				theme.name
+			);
+		}
+	}
+}

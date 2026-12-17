@@ -215,6 +215,10 @@ edit.binary:
   en: "this isn't a text file, so it can't be edited here"
   ru: "это не текстовый файл, здесь его не отредактировать"
   uk: "це не текстовий файл, тут його не відредагувати"
+edit.too_big:
+  en: "the file is bigger than %{size}, too big to edit here"
+  ru: "файл больше %{size}, здесь его не отредактировать"
+  uk: "файл більший за %{size}, тут його не відредагувати"
 edit.not_written:
   en: "the file on the headset didn't change"
   ru: "файл на шлеме не изменился"

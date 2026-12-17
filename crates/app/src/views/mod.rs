@@ -8,3 +8,4 @@ pub mod inspector;
 pub mod rename;
 pub mod settings;
 pub mod tasks;
+pub mod text_editor;

@@ -1,4 +1,5 @@
-//! Text editor for a game's own files, shown in place of the app list.
+//! Text editor for files on the headset: a game's own files, shown in place of
+//! the app list, or any one file from the file manager.
 
 use rust_i18n::t;
 use std::rc::Rc;
@@ -16,14 +17,15 @@ use crate::icons::AppIcon;
 use crate::theme::Mono;
 use crate::widgets::centered;
 
-pub enum SaveEditorEvent {
+pub enum TextEditorEvent {
 	Close,
 }
 
-pub struct SaveEditor {
+pub struct TextEditor {
 	engine: Rc<Engine>,
 	serial: String,
-	app: AppInfo,
+	/// The game whose files are listed; `None` edits the one open file.
+	app: Option<AppInfo>,
 	files: Option<Result<Vec<SaveFile>, String>>,
 	open: Option<String>,
 	/// What the headset has, to tell whether there is anything to save.
@@ -32,18 +34,41 @@ pub struct SaveEditor {
 	editor: Entity<EditorState>,
 }
 
-impl EventEmitter<SaveEditorEvent> for SaveEditor {}
+impl EventEmitter<TextEditorEvent> for TextEditor {}
 
-impl SaveEditor {
-	pub fn new(
+impl TextEditor {
+	pub fn game(
 		engine: Rc<Engine>,
 		serial: String,
 		app: AppInfo,
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) -> Self {
-		let editor = cx.new(|cx| EditorState::new(window, cx).line_number(true));
-		let mut this = Self {
+		let mut this = Self::empty(engine, serial, Some(app), window, cx);
+		this.reload_list();
+		this
+	}
+
+	pub fn file(
+		engine: Rc<Engine>,
+		serial: String,
+		path: String,
+		window: &mut Window,
+		cx: &mut Context<Self>,
+	) -> Self {
+		let mut this = Self::empty(engine, serial, None, window, cx);
+		this.open(path, cx);
+		this
+	}
+
+	fn empty(
+		engine: Rc<Engine>,
+		serial: String,
+		app: Option<AppInfo>,
+		window: &mut Window,
+		cx: &mut Context<Self>,
+	) -> Self {
+		Self {
 			engine,
 			serial,
 			app,
@@ -51,21 +76,22 @@ impl SaveEditor {
 			open: None,
 			loaded: None,
 			saving: false,
-			editor,
-		};
-		this.reload_list();
-		this
+			editor: cx.new(|cx| EditorState::new(window, cx).line_number(true)),
+		}
 	}
 
-	pub fn package(&self) -> &str {
-		&self.app.package
+	pub fn package(&self) -> Option<&str> {
+		self.app.as_ref().map(|a| a.package.as_str())
 	}
 
 	fn reload_list(&mut self) {
+		let Some(app) = &self.app else {
+			return;
+		};
 		self.files = None;
 		self.engine.send(Command::ListSaveFiles {
 			serial: self.serial.clone(),
-			package: self.app.package.clone(),
+			package: app.package.clone(),
 		});
 	}
 
@@ -77,10 +103,14 @@ impl SaveEditor {
 	fn open(&mut self, path: String, cx: &mut Context<Self>) {
 		self.open = Some(path.clone());
 		self.loaded = None;
-		self.engine.send(Command::ReadSaveFile {
-			serial: self.serial.clone(),
-			package: self.app.package.clone(),
-			path,
+		let serial = self.serial.clone();
+		self.engine.send(match &self.app {
+			Some(app) => Command::ReadSaveFile {
+				serial,
+				package: app.package.clone(),
+				path,
+			},
+			None => Command::ReadTextFile { serial, path },
 		});
 		cx.notify();
 	}
@@ -96,9 +126,11 @@ impl SaveEditor {
 			return;
 		}
 		if let Ok(text) = &result {
-			let text = text.clone();
-			self.editor
-				.update(cx, |e, cx| e.set_value(text, window, cx));
+			let (text, language) = (text.clone(), language(path, text));
+			self.editor.update(cx, |e, cx| {
+				e.set_highlighter(language, cx);
+				e.set_value(text, window, cx);
+			});
 		}
 		self.loaded = Some(result);
 		cx.notify();
@@ -128,11 +160,18 @@ impl SaveEditor {
 			return;
 		};
 		self.saving = true;
-		self.engine.send(Command::WriteSaveFile {
-			serial: self.serial.clone(),
-			app: self.app.clone(),
-			path,
-			text: self.editor.read(cx).value().to_string(),
+		let (serial, text) = (
+			self.serial.clone(),
+			self.editor.read(cx).value().to_string(),
+		);
+		self.engine.send(match &self.app {
+			Some(app) => Command::WriteSaveFile {
+				serial,
+				app: app.clone(),
+				path,
+				text,
+			},
+			None => Command::WriteTextFile { serial, path, text },
 		});
 		cx.notify();
 	}
@@ -147,7 +186,7 @@ impl SaveEditor {
 			}
 			Some(Ok(files)) => files.clone(),
 		};
-		let package = self.app.package.clone();
+		let package = self.package().unwrap_or_default().to_owned();
 		v_flex()
 			.children(files.into_iter().enumerate().map(|(ix, file)| {
 				let selected = self.open.as_deref() == Some(file.path.as_str());
@@ -183,7 +222,7 @@ impl SaveEditor {
 	}
 }
 
-impl Render for SaveEditor {
+impl Render for TextEditor {
 	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let theme = cx.theme().clone();
 		let changed = self.changed(cx);
@@ -193,6 +232,18 @@ impl Render for SaveEditor {
 			(Some(_), Some(Err(e))) => centered(e.clone(), cx),
 			(Some(_), Some(Ok(_))) => Editor::new(&self.editor).h_full().into_any_element(),
 		};
+		let (back, title, hint) = match &self.app {
+			Some(app) => (
+				t!("edit.back"),
+				t!("edit.title", name = app.name).into_owned(),
+				t!("edit.save_hint"),
+			),
+			None => (
+				t!("edit.back_files"),
+				self.open.clone().unwrap_or_default(),
+				t!("edit.save_file_hint"),
+			),
+		};
 		let toolbar = h_flex()
 			.px_5()
 			.py_3()
@@ -200,17 +251,18 @@ impl Render for SaveEditor {
 			.child(
 				Button::new("edit-back")
 					.icon(Icon::new(IconName::ChevronLeft))
-					.label(t!("edit.back"))
+					.label(back)
 					.ghost()
 					.small()
-					.on_click(cx.listener(|_, _, _, cx| cx.emit(SaveEditorEvent::Close))),
+					.on_click(cx.listener(|_, _, _, cx| cx.emit(TextEditorEvent::Close))),
 			)
 			.child(
 				div()
 					.flex_1()
 					.min_w_0()
 					.truncate()
-					.child(t!("edit.title", name = self.app.name).into_owned()),
+					.when(self.app.is_none(), |d| d.mono(cx))
+					.child(title),
 			)
 			.child(
 				Button::new("edit-reload")
@@ -233,9 +285,20 @@ impl Render for SaveEditor {
 					.small()
 					.loading(self.saving)
 					.disabled(!changed || self.saving)
-					.tooltip(t!("edit.save_hint"))
+					.tooltip(hint)
 					.on_click(cx.listener(|this, _, _, cx| this.save(cx))),
 			);
+		let list = self.app.is_some().then(|| {
+			div()
+				.w(px(320.))
+				.h_full()
+				.flex_shrink_0()
+				.p_2()
+				.border_r_1()
+				.border_color(theme.border)
+				.overflow_y_scrollbar()
+				.child(self.file_list(cx))
+		});
 		v_flex().size_full().child(toolbar).child(
 			h_flex()
 				.flex_1()
@@ -243,18 +306,44 @@ impl Render for SaveEditor {
 				.items_start()
 				.border_t_1()
 				.border_color(theme.border)
-				.child(
-					div()
-						.w(px(320.))
-						.h_full()
-						.flex_shrink_0()
-						.p_2()
-						.border_r_1()
-						.border_color(theme.border)
-						.overflow_y_scrollbar()
-						.child(self.file_list(cx)),
-				)
+				.children(list)
 				.child(div().flex_1().min_w_0().h_full().child(body)),
 		)
+	}
+}
+
+/// The highlighter for a file: by its extension, or by how it starts for the
+/// `.dat` and `.sav` files games name as they like.
+fn language(path: &str, text: &str) -> &'static str {
+	let extension = path
+		.rsplit_once('.')
+		.map(|(_, e)| e.to_ascii_lowercase())
+		.unwrap_or_default();
+	match extension.as_str() {
+		"json" => "json",
+		// The HTML grammar reads XML well enough.
+		"xml" | "html" | "plist" => "html",
+		"yaml" | "yml" => "yaml",
+		"lua" => "lua",
+		"toml" | "ini" | "cfg" | "conf" | "config" | "properties" => "toml",
+		_ => match text.trim_start().chars().next() {
+			Some('{' | '[') => "json",
+			Some('<') => "html",
+			_ => "text",
+		},
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use ::core::prelude::v1::test;
+
+	#[test]
+	fn picks_highlighter() {
+		assert_eq!(language("/a/b/prefs.xml", ""), "html");
+		assert_eq!(language("/a/PlayerData.dat", "  {\"a\":1}"), "json");
+		assert_eq!(language("/a/save.sav", "\u{1}bin"), "text");
+		assert_eq!(language("/a/settings.INI", ""), "toml");
 	}
 }

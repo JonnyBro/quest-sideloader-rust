@@ -16,6 +16,7 @@ use quest_sideloader_core::adb::RemoteEntry;
 use quest_sideloader_core::adb::browse::{STORAGE_ROOT, in_storage, join, valid_name};
 use quest_sideloader_core::{Command, Engine, format_bytes};
 
+use super::text_editor::{TextEditor, TextEditorEvent};
 use crate::icons::AppIcon;
 use crate::theme::Mono;
 use crate::widgets::{
@@ -41,6 +42,8 @@ pub struct FilesView {
 	root: bool,
 	/// The warning about changing files outside `/sdcard` was accepted.
 	outside_ok: bool,
+	/// Shown in place of the list while a file is being edited.
+	editor: Option<(Entity<TextEditor>, Subscription)>,
 }
 
 struct Clipboard {
@@ -60,6 +63,7 @@ impl FilesView {
 			clipboard: None,
 			root: false,
 			outside_ok: false,
+			editor: None,
 		}
 	}
 
@@ -373,6 +377,61 @@ impl FilesView {
 		);
 	}
 
+	/// The selected file, when exactly one plain file is selected.
+	fn selected_file(&self) -> Option<String> {
+		let [name] = self.selected.iter().collect::<Vec<_>>()[..] else {
+			return None;
+		};
+		self.listed()
+			.iter()
+			.find(|e| &e.name == name && !e.is_dir)
+			.map(|e| join(&self.path, &e.name))
+	}
+
+	fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+		let (Some(serial), Some(path)) = (self.serial.clone(), self.selected_file()) else {
+			return;
+		};
+		let touched = [path.clone()];
+		if !self.may_change(
+			&touched,
+			Rc::new(|this, w, cx| this.edit(w, cx)),
+			window,
+			cx,
+		) {
+			return;
+		}
+		let engine = self.engine.clone();
+		let editor = cx.new(|cx| TextEditor::file(engine, serial, path, window, cx));
+		let subscription = cx.subscribe(&editor, |this, _, event, cx| match event {
+			TextEditorEvent::Close => {
+				this.editor = None;
+				let path = this.path.clone();
+				this.open(path, cx);
+			}
+		});
+		self.editor = Some((editor, subscription));
+		cx.notify();
+	}
+
+	pub fn editor_text(
+		&mut self,
+		path: &str,
+		result: Result<String, String>,
+		window: &mut Window,
+		cx: &mut Context<Self>,
+	) {
+		if let Some((editor, _)) = &self.editor {
+			editor.update(cx, |e, cx| e.set_text(path, result, window, cx));
+		}
+	}
+
+	pub fn editor_written(&mut self, path: &str, ok: bool, cx: &mut Context<Self>) {
+		if let Some((editor, _)) = &self.editor {
+			editor.update(cx, |e, cx| e.written(path, ok, cx));
+		}
+	}
+
 	fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		let Some(serial) = self.serial.clone() else {
 			return;
@@ -541,6 +600,15 @@ impl FilesView {
 							})),
 					)
 			}))
+			.child(
+				Button::new("edit")
+					.label(t!("files.edit"))
+					.outline()
+					.small()
+					.disabled(self.selected_file().is_none() || !writable)
+					.tooltip(t!("files.edit_hint"))
+					.on_click(cx.listener(|this, _, window, cx| this.edit(window, cx))),
+			)
 			.child(
 				Button::new("rename")
 					.label(t!("files.rename"))
@@ -833,6 +901,12 @@ fn file_menu(
 			))
 		})
 		.separator()
+		.when(single && !is_dir, |menu| {
+			menu.item(action(
+				t!("files.edit").into(),
+				Rc::new(|this, window, cx| this.edit(window, cx)),
+			))
+		})
 		.when(single, |menu| {
 			menu.item(action(
 				t!("files.rename").into(),
@@ -847,6 +921,9 @@ fn file_menu(
 
 impl Render for FilesView {
 	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+		if let Some((editor, _)) = &self.editor {
+			return div().size_full().child(editor.clone()).into_any_element();
+		}
 		let body = match &self.entries {
 			None => centered(t!("files.loading").into_owned(), cx),
 			Some(Err(e)) if !in_storage(&self.path) => v_flex()
@@ -909,5 +986,6 @@ impl Render for FilesView {
 			})
 			.child(self.header_row(cx))
 			.child(body)
+			.into_any_element()
 	}
 }
