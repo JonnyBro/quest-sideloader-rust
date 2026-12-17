@@ -1,7 +1,10 @@
 //! Editing a game's own text files on the headset: settings in
 //! `shared_prefs`, JSON and config files. Binary saves are left alone.
 
+use std::path::PathBuf;
+
 use rust_i18n::t;
+use sha2::{Digest, Sha256};
 
 use crate::adb::{AdbError, Device};
 use crate::saves::Access;
@@ -57,6 +60,78 @@ impl SaveFile {
 	/// In the app's own folder, which needs root or `run-as`.
 	pub fn private(&self) -> bool {
 		self.path.starts_with("/data/data/")
+	}
+}
+
+/// A file opened for editing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Opened {
+	pub text: String,
+	/// What it held before the first edit from this app, if it was edited.
+	pub original: Option<String>,
+}
+
+/// Text files as they were before the first edit from this app, kept on the
+/// PC by headset and path so the edit can be undone later.
+pub struct Originals(PathBuf);
+
+impl Originals {
+	pub fn new(dir: PathBuf) -> Self {
+		Self(dir)
+	}
+
+	async fn file(&self, device: &Device, path: &str) -> PathBuf {
+		// Wi-Fi and USB serials differ, the hardware one doesn't.
+		let headset = device
+			.getprop("ro.serialno")
+			.await
+			.ok()
+			.filter(|s| !s.is_empty())
+			.unwrap_or_else(|| device.serial().to_owned());
+		let headset: String = headset
+			.chars()
+			.map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+			.collect();
+		let hash: String = Sha256::digest(path.as_bytes())
+			.iter()
+			.map(|b| format!("{b:02x}"))
+			.collect();
+		self.0.join(headset).join(hash)
+	}
+
+	pub async fn get(&self, device: &Device, path: &str) -> Option<String> {
+		tokio::fs::read_to_string(self.file(device, path).await)
+			.await
+			.ok()
+	}
+
+	/// Keeps `current` unless an older copy is kept already.
+	pub async fn keep(&self, device: &Device, path: &str, current: &str) {
+		let file = self.file(device, path).await;
+		if tokio::fs::try_exists(&file).await.unwrap_or(false) {
+			return;
+		}
+		let result = async {
+			if let Some(dir) = file.parent() {
+				tokio::fs::create_dir_all(dir).await?;
+			}
+			tokio::fs::write(&file, current).await
+		}
+		.await;
+		if let Err(e) = result {
+			tracing::warn!("couldn't keep the original of {path}: {e}");
+		}
+	}
+
+	/// Drops the copy once the file holds it again.
+	pub async fn written(&self, device: &Device, path: &str, text: &str) {
+		let file = self.file(device, path).await;
+		if tokio::fs::read_to_string(&file)
+			.await
+			.is_ok_and(|kept| kept == text)
+		{
+			let _ = tokio::fs::remove_file(&file).await;
+		}
 	}
 }
 

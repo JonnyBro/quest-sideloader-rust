@@ -417,7 +417,7 @@ impl FilesView {
 	pub fn editor_text(
 		&mut self,
 		path: &str,
-		result: Result<String, String>,
+		result: Result<quest_sideloader_core::save_edit::Opened, String>,
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) {

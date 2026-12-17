@@ -374,7 +374,7 @@ pub enum Event {
 	TextFile {
 		serial: String,
 		path: String,
-		result: std::result::Result<String, String>,
+		result: std::result::Result<crate::save_edit::Opened, String>,
 	},
 	TextFileWritten {
 		serial: String,

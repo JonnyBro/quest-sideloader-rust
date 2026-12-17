@@ -1,4 +1,5 @@
 use super::*;
+use crate::save_edit::{Opened, Originals};
 
 /// Runs a short headset command and reports it in the status bar.
 pub(super) fn quick(
@@ -695,8 +696,15 @@ pub(super) async fn run(
 			}
 			Command::ReadTextFile { serial, path } => {
 				let (device, sink) = (state.adb.device(serial), state.sink.clone());
+				let originals = Originals::new(state.paths.edit_originals_dir());
 				tokio::spawn(async move {
-					let result = device.read_text(&path).await.map_err(|e| e.to_string());
+					let result = match device.read_text(&path).await {
+						Ok(text) => Ok(Opened {
+							text,
+							original: originals.get(&device, &path).await,
+						}),
+						Err(e) => Err(e.to_string()),
+					};
 					sink.emit(Event::TextFile {
 						serial: device.serial().to_owned(),
 						path,
@@ -706,11 +714,18 @@ pub(super) async fn run(
 			}
 			Command::WriteTextFile { serial, path, text } => {
 				let (device, sink) = (state.adb.device(serial), state.sink.clone());
+				let originals = Originals::new(state.paths.edit_originals_dir());
 				tokio::spawn(async move {
 					if let Some(package) = crate::save_edit::owner(&path) {
 						let _ = device.force_stop(package).await;
 					}
+					if let Ok(current) = device.read_text(&path).await {
+						originals.keep(&device, &path, &current).await;
+					}
 					let result = device.write_text(&path, &text).await;
+					if result.is_ok() {
+						originals.written(&device, &path, &text).await;
+					}
 					match &result {
 						Ok(()) => sink.emit(Event::Notice(t!("edit.saved").into_owned())),
 						Err(e) => sink.emit(Event::Error(e.to_string())),
@@ -728,10 +743,15 @@ pub(super) async fn run(
 				path,
 			} => {
 				let (device, sink) = (state.adb.device(serial), state.sink.clone());
+				let originals = Originals::new(state.paths.edit_originals_dir());
 				tokio::spawn(async move {
-					let result = crate::save_edit::read(&device, &package, &path)
-						.await
-						.map_err(|e| e.to_string());
+					let result = match crate::save_edit::read(&device, &package, &path).await {
+						Ok(text) => Ok(Opened {
+							text,
+							original: originals.get(&device, &path).await,
+						}),
+						Err(e) => Err(e.to_string()),
+					};
 					sink.emit(Event::TextFile {
 						serial: device.serial().to_owned(),
 						path,
@@ -750,6 +770,7 @@ pub(super) async fn run(
 					.insert((serial.clone(), app.package.clone()))
 					.then(|| state.paths.backups_dir());
 				let (device, sink) = (state.adb.device(serial), state.sink.clone());
+				let originals = Originals::new(state.paths.edit_originals_dir());
 				tokio::spawn(async move {
 					let result = async {
 						if let Some(root) = back_up {
@@ -770,11 +791,19 @@ pub(super) async fn run(
 								}
 							}
 						}
+						if let Ok(current) =
+							crate::save_edit::read(&device, &app.package, &path).await
+						{
+							originals.keep(&device, &path, &current).await;
+						}
 						crate::save_edit::write(&device, &app.package, &path, &text)
 							.await
 							.map_err(|e| e.to_string())
 					}
 					.await;
+					if result.is_ok() {
+						originals.written(&device, &path, &text).await;
+					}
 					match &result {
 						Ok(()) => sink.emit(Event::Notice(t!("edit.saved").into_owned())),
 						Err(e) => sink.emit(Event::Error(e.clone())),
