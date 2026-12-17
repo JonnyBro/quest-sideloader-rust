@@ -5,13 +5,17 @@ use rust_i18n::t;
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{Editor, EditorState};
+use gpui_kit::component::input::{Editor, EditorState, Input, InputEvent, InputState};
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, IconName, Sizable, h_flex, v_flex};
+use gpui_kit::component::{
+	ActiveTheme, Disableable, Icon, IconName, Sizable, WindowExt, h_flex, v_flex,
+};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use quest_sideloader_core::prefs::{PrefKind, Prefs, is_prefs_path};
 use quest_sideloader_core::save_edit::SaveFile;
 use quest_sideloader_core::{AppInfo, Command, Engine, format_bytes};
 
@@ -36,6 +40,19 @@ pub struct TextEditor {
 	editor: Entity<EditorState>,
 	/// Folders of the tree the user folded, by group and path.
 	collapsed: std::collections::HashSet<String>,
+	/// The open `shared_prefs` file as a table, when it reads as one.
+	table: Option<PrefsTable>,
+	/// The user picked text over the table; kept for the next files.
+	as_text: bool,
+}
+
+struct PrefsTable {
+	prefs: Prefs,
+	/// `None` for values edited with a switch or only as text.
+	inputs: Vec<Option<Entity<InputState>>>,
+	/// Rows whose input doesn't fit the type; the text keeps the old value.
+	invalid: std::collections::HashSet<usize>,
+	_changes: Vec<Subscription>,
 }
 
 impl EventEmitter<TextEditorEvent> for TextEditor {}
@@ -81,6 +98,8 @@ impl TextEditor {
 			loaded: None,
 			saving: false,
 			collapsed: Default::default(),
+			table: None,
+			as_text: false,
 			editor: cx.new(|cx| EditorState::new(window, cx).line_number(true)),
 		}
 	}
@@ -138,7 +157,159 @@ impl TextEditor {
 			});
 		}
 		self.loaded = Some(result);
+		self.build_table(window, cx);
 		cx.notify();
+	}
+
+	/// From the editor's text, so edits made as text show up in the table.
+	fn build_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+		self.table = None;
+		let Some(path) = self.open.clone().filter(|p| is_prefs_path(p)) else {
+			return;
+		};
+		if !matches!(self.loaded, Some(Ok(_))) {
+			return;
+		}
+		let text = self.editor.read(cx).value().to_string();
+		let Some(prefs) = Prefs::parse(&path, &text) else {
+			return;
+		};
+		let (mut inputs, mut changes) = (Vec::new(), Vec::new());
+		for (ix, pref) in prefs.entries.iter().enumerate() {
+			if !pref.kind.editable() || pref.kind == PrefKind::Boolean || pref.value.contains('\n')
+			{
+				inputs.push(None);
+				continue;
+			}
+			let value = pref.value.clone();
+			let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
+			changes.push(cx.subscribe_in(
+				&input,
+				window,
+				move |this: &mut Self, input, event: &InputEvent, window, cx| {
+					if matches!(event, InputEvent::Change) {
+						let value = input.read(cx).value().to_string();
+						this.edit_pref(ix, &value, window, cx);
+					}
+				},
+			));
+			inputs.push(Some(input));
+		}
+		self.table = Some(PrefsTable {
+			prefs,
+			inputs,
+			invalid: Default::default(),
+			_changes: changes,
+		});
+	}
+
+	fn edit_pref(&mut self, ix: usize, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+		let Some(table) = &mut self.table else {
+			return;
+		};
+		let same = table
+			.prefs
+			.entries
+			.get(ix)
+			.is_some_and(|p| p.value == value);
+		if same || table.prefs.set(ix, value) {
+			table.invalid.remove(&ix);
+		} else {
+			table.invalid.insert(ix);
+		}
+		if !same && !table.invalid.contains(&ix) {
+			let xml = table.prefs.to_xml();
+			self.editor.update(cx, |e, cx| e.set_value(xml, window, cx));
+		}
+		cx.notify();
+	}
+
+	fn showing_table(&self) -> bool {
+		self.table.is_some() && !self.as_text
+	}
+
+	fn pref_table(&self, cx: &mut Context<Self>) -> AnyElement {
+		let theme = cx.theme().clone();
+		let Some(table) = &self.table else {
+			return div().into_any_element();
+		};
+		let cell = |w: f32| div().flex_shrink_0().w(px(w)).min_w_0().truncate();
+		let header = h_flex()
+			.px_3()
+			.py_2()
+			.gap_3()
+			.border_b_1()
+			.border_color(theme.border)
+			.text_xs()
+			.text_color(theme.muted_foreground)
+			.child(cell(260.).child(t!("edit.col_name").into_owned()))
+			.child(cell(64.).child(t!("edit.col_type").into_owned()))
+			.child(div().flex_1().child(t!("edit.col_value").into_owned()));
+		let mut rows = v_flex();
+		for (ix, pref) in table.prefs.entries.iter().enumerate() {
+			let invalid = table.invalid.contains(&ix);
+			let value: AnyElement = match (&table.inputs[ix], pref.kind) {
+				(Some(input), _) => Input::new(input).small().into_any_element(),
+				(None, PrefKind::Boolean) => Switch::new(("pref-bool", ix))
+					.checked(pref.value == "true")
+					.on_click(cx.listener(move |this, checked: &bool, window, cx| {
+						let value = if *checked { "true" } else { "false" };
+						this.edit_pref(ix, value, window, cx);
+					}))
+					.into_any_element(),
+				(None, _) => {
+					let shown = pref.value.replace('\n', ", ");
+					div()
+						.id(("pref-text", ix))
+						.min_w_0()
+						.truncate()
+						.text_sm()
+						.text_color(theme.muted_foreground)
+						.mono(cx)
+						.tooltip(|window, cx| {
+							Tooltip::new(t!("edit.only_as_text").into_owned()).build(window, cx)
+						})
+						.child(shown)
+						.into_any_element()
+				}
+			};
+			let tip = pref.name.clone();
+			rows = rows.child(
+				h_flex()
+					.px_3()
+					.py_1()
+					.gap_3()
+					.border_b_1()
+					.border_color(theme.border)
+					.child(
+						cell(260.)
+							.id(("pref-name", ix))
+							.text_sm()
+							.mono(cx)
+							.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+							.child(pref.name.clone()),
+					)
+					.child(
+						cell(64.)
+							.text_xs()
+							.text_color(theme.muted_foreground)
+							.child(pref.kind.tag()),
+					)
+					.child(v_flex().flex_1().min_w_0().child(value).when(invalid, |d| {
+						d.child(
+							div()
+								.text_xs()
+								.text_color(theme.danger)
+								.child(t!("edit.bad_value", kind = pref.kind.tag()).into_owned()),
+						)
+					})),
+			);
+		}
+		v_flex()
+			.size_full()
+			.child(header)
+			.child(div().flex_1().min_h_0().overflow_y_scrollbar().child(rows))
+			.into_any_element()
 	}
 
 	pub fn written(&mut self, path: &str, ok: bool, cx: &mut Context<Self>) {
@@ -410,10 +581,13 @@ impl Render for TextEditor {
 	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let theme = cx.theme().clone();
 		let changed = self.changed(cx);
+		let bad_values =
+			self.showing_table() && self.table.as_ref().is_some_and(|t| !t.invalid.is_empty());
 		let body = match (&self.open, &self.loaded) {
 			(None, _) => centered(t!("edit.pick").into_owned(), cx),
 			(Some(_), None) => centered(t!("edit.loading").into_owned(), cx),
 			(Some(_), Some(Err(e))) => centered(e.clone(), cx),
+			(Some(_), Some(Ok(_))) if self.showing_table() => self.pref_table(cx),
 			(Some(_), Some(Ok(_))) => Editor::new(&self.editor).h_full().into_any_element(),
 		};
 		let (back, title, hint) = match &self.app {
@@ -448,6 +622,37 @@ impl Render for TextEditor {
 					.when(self.app.is_none(), |d| d.mono(cx))
 					.child(title),
 			)
+			.when(
+				self.open.as_deref().is_some_and(is_prefs_path)
+					&& matches!(self.loaded, Some(Ok(_))),
+				|d| {
+					d.child(
+						Button::new("edit-view")
+							.label(if self.showing_table() {
+								t!("edit.as_text")
+							} else {
+								t!("edit.as_table")
+							})
+							.ghost()
+							.small()
+							.on_click(cx.listener(|this, _, window, cx| {
+								if this.showing_table() {
+									this.as_text = true;
+								} else {
+									this.build_table(window, cx);
+									this.as_text = false;
+									if this.table.is_none() {
+										window.push_notification(
+											t!("edit.not_prefs").into_owned(),
+											cx,
+										);
+									}
+								}
+								cx.notify();
+							})),
+					)
+				},
+			)
 			.child(
 				Button::new("edit-reload")
 					.icon(Icon::from(AppIcon::Refresh))
@@ -468,7 +673,7 @@ impl Render for TextEditor {
 					.primary()
 					.small()
 					.loading(self.saving)
-					.disabled(!changed || self.saving)
+					.disabled(!changed || self.saving || bad_values)
 					.tooltip(hint)
 					.on_click(cx.listener(|this, _, _, cx| this.save(cx))),
 			);

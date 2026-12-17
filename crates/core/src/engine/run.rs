@@ -688,6 +688,9 @@ pub(super) async fn run(
 			Command::WriteTextFile { serial, path, text } => {
 				let (device, sink) = (state.adb.device(serial), state.sink.clone());
 				tokio::spawn(async move {
+					if let Some(package) = crate::save_edit::owner(&path) {
+						let _ = device.force_stop(package).await;
+					}
 					let result = device.write_text(&path, &text).await;
 					match &result {
 						Ok(()) => sink.emit(Event::Notice(t!("edit.saved").into_owned())),
