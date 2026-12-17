@@ -10,6 +10,7 @@ mod headset;
 mod install;
 mod library;
 mod messages;
+mod offline;
 mod rename;
 mod run;
 mod save_app;
@@ -148,6 +149,7 @@ struct State {
 	labels: Arc<tokio::sync::Mutex<crate::app_label::LabelCache>>,
 	tool_installed: mpsc::UnboundedSender<Tool>,
 	shells: HashMap<u64, tokio::task::AbortHandle>,
+	offline: offline::Shared,
 	/// `(serial, package)` backed up before their first edit this run.
 	edited: std::collections::HashSet<(String, String)>,
 }

@@ -184,7 +184,7 @@ pub enum Command {
 		path: String,
 		text: String,
 	},
-	/// Root only; lasts until the headset restarts.
+	/// Root only; put back on connect after the headset restarts.
 	SetOffline {
 		serial: String,
 		package: String,

@@ -9,13 +9,17 @@ use crate::adb::{AdbServer, Device, DeviceState};
 
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
-pub(super) fn spawn_tracker(server: AdbServer, sink: EventSink) -> JoinHandle<()> {
-	tokio::spawn(track(server, sink))
+pub(super) fn spawn_tracker(
+	server: AdbServer,
+	sink: EventSink,
+	offline: super::offline::Shared,
+) -> JoinHandle<()> {
+	tokio::spawn(track(server, sink, offline))
 }
 
 /// Reconnects, restarting the adb server if needed, whenever the connection
 /// drops.
-async fn track(server: AdbServer, sink: EventSink) {
+async fn track(server: AdbServer, sink: EventSink, offline: super::offline::Shared) {
 	let mut backoff = Duration::from_secs(1);
 	loop {
 		sink.emit(Event::AdbStatus(AdbStatus::Starting));
@@ -58,7 +62,13 @@ async fn track(server: AdbServer, sink: EventSink) {
 						.map(|d| d.serial.clone())
 						.collect();
 					for serial in now_online.difference(&online) {
-						spawn_fetch_info(server.device(serial.clone()), sink.clone());
+						let (device, sink) = (server.device(serial.clone()), sink.clone());
+						let offline = offline.clone();
+						// The list shows the rules, so they go back first.
+						tokio::spawn(async move {
+							super::offline::restore(&device, &offline, &sink).await;
+							spawn_fetch_info(device, sink);
+						});
 					}
 					online = now_online;
 					sink.emit(Event::DevicesChanged(devices));

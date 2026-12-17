@@ -278,7 +278,8 @@ impl State {
 	pub(super) fn restart_tracker(&mut self) {
 		self.tracker.abort();
 		self.adb = AdbServer::with_port(self.settings.adb_path.clone(), self.adb_port);
-		self.tracker = devices::spawn_tracker(self.adb.clone(), self.sink.clone());
+		self.tracker =
+			devices::spawn_tracker(self.adb.clone(), self.sink.clone(), self.offline.clone());
 	}
 
 	pub(super) async fn save_settings(&mut self, settings: Settings) {

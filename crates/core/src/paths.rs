@@ -98,6 +98,11 @@ impl AppPaths {
 		self.data_dir.join("app-labels.json")
 	}
 
+	/// Apps cut off from the network, by headset.
+	pub fn offline_apps_file(&self) -> PathBuf {
+		self.data_dir.join("offline-apps.json")
+	}
+
 	/// The settings before the last save.
 	pub fn settings_backup_file(&self) -> PathBuf {
 		self.config_dir.join("settings.toml.bak")
