@@ -9,17 +9,20 @@ use crate::adb::{AdbServer, Device, DeviceState};
 
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
-pub(super) fn spawn_tracker(
-	server: AdbServer,
-	sink: EventSink,
-	offline: super::offline::Shared,
-) -> JoinHandle<()> {
-	tokio::spawn(track(server, sink, offline))
+/// What the engine keeps per headset and checks when one connects.
+#[derive(Clone)]
+pub(super) struct Stores {
+	pub offline: super::offline::Shared,
+	pub rooted: super::root_watch::Shared,
+}
+
+pub(super) fn spawn_tracker(server: AdbServer, sink: EventSink, stores: Stores) -> JoinHandle<()> {
+	tokio::spawn(track(server, sink, stores))
 }
 
 /// Reconnects, restarting the adb server if needed, whenever the connection
 /// drops.
-async fn track(server: AdbServer, sink: EventSink, offline: super::offline::Shared) {
+async fn track(server: AdbServer, sink: EventSink, stores: Stores) {
 	let mut backoff = Duration::from_secs(1);
 	loop {
 		sink.emit(Event::AdbStatus(AdbStatus::Starting));
@@ -63,7 +66,14 @@ async fn track(server: AdbServer, sink: EventSink, offline: super::offline::Shar
 						.collect();
 					for serial in now_online.difference(&online) {
 						let (device, sink) = (server.device(serial.clone()), sink.clone());
-						let offline = offline.clone();
+						// A reconnect is often a restart, which may have taken root away.
+						device.forget_root();
+						tokio::spawn(super::root_watch::check(
+							device.clone(),
+							stores.rooted.clone(),
+							sink.clone(),
+						));
+						let offline = stores.offline.clone();
 						// The list shows the rules, so they go back first.
 						tokio::spawn(async move {
 							super::offline::restore(&device, &offline, &sink).await;

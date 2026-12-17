@@ -47,7 +47,15 @@ pub(super) async fn run(
 	crate::adb::allow_root(settings.use_root);
 	let adb = AdbServer::with_port(settings.adb_path.clone(), adb_port);
 	let offline = offline::OfflineApps::load(paths.offline_apps_file());
-	let tracker = devices::spawn_tracker(adb.clone(), sink.clone(), offline.clone());
+	let rooted = root_watch::RootedHeadsets::load(paths.rooted_headsets_file());
+	let tracker = devices::spawn_tracker(
+		adb.clone(),
+		sink.clone(),
+		devices::Stores {
+			offline: offline.clone(),
+			rooted: rooted.clone(),
+		},
+	);
 	let mut library = library::Library::new(
 		settings.rclone_path.clone(),
 		paths.catalog_dir(),
@@ -75,6 +83,7 @@ pub(super) async fn run(
 		tasks: HashMap::new(),
 		edited: Default::default(),
 		offline,
+		rooted,
 		next_task: 0,
 		device_locks: install::DeviceLocks::default(),
 		library,
