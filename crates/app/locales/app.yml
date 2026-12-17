@@ -2963,6 +2963,34 @@ edit.revert_hint:
   en: "Puts the file as it was before the first edit from this app into the editor. Press Save to the headset to write it."
   ru: "Подставляет в редактор файл таким, каким он был до первой правки из этого приложения. Чтобы записать его, нажмите Сохранить на шлем."
   uk: "Підставляє в редактор файл таким, яким він був до першої правки з цього застосунку. Щоб записати його, натисніть Зберегти на шолом."
+edit.search_keys:
+  en: "Search by name"
+  ru: "Поиск по имени"
+  uk: "Пошук за ім'ям"
+edit.new_name:
+  en: "New name"
+  ru: "Новое имя"
+  uk: "Нове ім'я"
+edit.new_value:
+  en: "Value"
+  ru: "Значение"
+  uk: "Значення"
+edit.add:
+  en: "Add"
+  ru: "Добавить"
+  uk: "Додати"
+edit.add_no_name:
+  en: "Type a name first"
+  ru: "Сначала введите имя"
+  uk: "Спершу введіть ім'я"
+edit.add_taken:
+  en: "%{name} is already there"
+  ru: "%{name} уже есть"
+  uk: "%{name} вже є"
+edit.bad_value_new:
+  en: "Not a valid %{kind}"
+  ru: "Не подходит для %{kind}"
+  uk: "Не підходить для %{kind}"
 edit.as_table:
   en: "As table"
   ru: "Таблицей"

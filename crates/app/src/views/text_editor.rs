@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Editor, EditorState, Input, InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::switch::Switch;
@@ -15,7 +16,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use quest_sideloader_core::prefs::{PrefKind, Prefs, is_prefs_path};
+use quest_sideloader_core::prefs::{AddError, PrefKind, Prefs, is_prefs_path};
 use quest_sideloader_core::save_edit::{Opened, SaveFile};
 use quest_sideloader_core::{AppInfo, Command, Engine, format_bytes};
 
@@ -46,6 +47,17 @@ pub struct TextEditor {
 	as_text: bool,
 	/// The file before its first edit from this app, kept on the PC.
 	original: Option<String>,
+	/// Outlives the table, which is rebuilt after every add or removal.
+	prefs_bar: PrefsBar,
+}
+
+struct PrefsBar {
+	search: Entity<InputState>,
+	name: Entity<InputState>,
+	value: Entity<InputState>,
+	kind: PrefKind,
+	error: Option<String>,
+	_search: Subscription,
 }
 
 struct PrefsTable {
@@ -103,7 +115,54 @@ impl TextEditor {
 			table: None,
 			as_text: false,
 			original: None,
+			prefs_bar: PrefsBar::new(window, cx),
 			editor: cx.new(|cx| EditorState::new(window, cx).line_number(true)),
+		}
+	}
+
+	/// The table changed as a whole: write it into the text and build it anew.
+	fn rewrite_prefs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+		let Some(table) = &self.table else {
+			return;
+		};
+		let xml = table.prefs.to_xml();
+		self.editor.update(cx, |e, cx| e.set_value(xml, window, cx));
+		self.build_table(window, cx);
+		cx.notify();
+	}
+
+	fn add_pref(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+		let bar = &self.prefs_bar;
+		let name = bar.name.read(cx).value().trim().to_owned();
+		let kind = bar.kind;
+		let value = match bar.value.read(cx).value().trim() {
+			"" if kind == PrefKind::Boolean => "false".to_owned(),
+			value => value.to_owned(),
+		};
+		let Some(table) = &mut self.table else {
+			return;
+		};
+		self.prefs_bar.error = match table.prefs.add(&name, kind, &value) {
+			Ok(()) => None,
+			Err(AddError::NoName) => Some(t!("edit.add_no_name").into_owned()),
+			Err(AddError::Taken) => Some(t!("edit.add_taken", name = name).into_owned()),
+			Err(AddError::BadValue) => {
+				Some(t!("edit.bad_value_new", kind = kind.tag()).into_owned())
+			}
+		};
+		if self.prefs_bar.error.is_none() {
+			for input in [&self.prefs_bar.name, &self.prefs_bar.value] {
+				input.update(cx, |i, cx| i.set_value("", window, cx));
+			}
+			self.rewrite_prefs(window, cx);
+		}
+		cx.notify();
+	}
+
+	fn remove_pref(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+		if let Some(table) = &mut self.table {
+			table.prefs.remove(ix);
+			self.rewrite_prefs(window, cx);
 		}
 	}
 
@@ -250,8 +309,13 @@ impl TextEditor {
 			.child(cell(260.).child(t!("edit.col_name").into_owned()))
 			.child(cell(64.).child(t!("edit.col_type").into_owned()))
 			.child(div().flex_1().child(t!("edit.col_value").into_owned()));
+		let bar = &self.prefs_bar;
+		let query = bar.search.read(cx).value().trim().to_lowercase();
 		let mut rows = v_flex();
 		for (ix, pref) in table.prefs.entries.iter().enumerate() {
+			if !query.is_empty() && !pref.name.to_lowercase().contains(&query) {
+				continue;
+			}
 			let invalid = table.invalid.contains(&ix);
 			let value: AnyElement = match (&table.inputs[ix], pref.kind) {
 				(Some(input), _) => Input::new(input).small().into_any_element(),
@@ -307,13 +371,82 @@ impl TextEditor {
 								.text_color(theme.danger)
 								.child(t!("edit.bad_value", kind = pref.kind.tag()).into_owned()),
 						)
-					})),
+					}))
+					.child(
+						Button::new(("pref-remove", ix))
+							.icon(Icon::new(IconName::Delete))
+							.ghost()
+							.xsmall()
+							.tooltip(t!("common.delete"))
+							.on_click(cx.listener(move |this, _, window, cx| {
+								this.remove_pref(ix, window, cx)
+							})),
+					),
 			);
 		}
+		let view = cx.entity().downgrade();
+		let kind_menu = Button::new("pref-kind")
+			.label(bar.kind.tag())
+			.outline()
+			.small()
+			.dropdown_caret(true)
+			.dropdown_menu(move |mut menu: PopupMenu, _, _| {
+				for kind in PrefKind::ADDABLE {
+					let view = view.clone();
+					menu = menu.item(PopupMenuItem::new(kind.tag()).on_click(move |_, _, cx| {
+						let _ = view.update(cx, |this, cx| {
+							this.prefs_bar.kind = kind;
+							this.prefs_bar.error = None;
+							cx.notify();
+						});
+					}));
+				}
+				menu
+			});
+		let add = v_flex()
+			.px_3()
+			.py_2()
+			.gap_1()
+			.border_t_1()
+			.border_color(theme.border)
+			.child(
+				h_flex()
+					.gap_3()
+					.child(
+						div()
+							.flex_shrink_0()
+							.w(px(260.))
+							.child(Input::new(&bar.name).small()),
+					)
+					.child(kind_menu)
+					.child(
+						div()
+							.flex_1()
+							.min_w_0()
+							.child(Input::new(&bar.value).small()),
+					)
+					.child(
+						Button::new("pref-add")
+							.label(t!("edit.add"))
+							.outline()
+							.small()
+							.on_click(cx.listener(|this, _, window, cx| this.add_pref(window, cx))),
+					),
+			)
+			.when_some(bar.error.clone(), |d, error| {
+				d.child(div().text_xs().text_color(theme.danger).child(error))
+			});
 		v_flex()
 			.size_full()
+			.child(
+				div()
+					.px_3()
+					.pt_2()
+					.child(div().w(px(260.)).child(Input::new(&bar.search).small())),
+			)
 			.child(header)
 			.child(div().flex_1().min_h_0().overflow_y_scrollbar().child(rows))
+			.child(add)
 			.into_any_element()
 	}
 
@@ -516,6 +649,28 @@ impl TextEditor {
 			}
 		}
 		list.into_any_element()
+	}
+}
+
+impl PrefsBar {
+	fn new(window: &mut Window, cx: &mut Context<TextEditor>) -> Self {
+		let input = |placeholder: String, window: &mut Window, cx: &mut Context<TextEditor>| {
+			cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
+		};
+		let search = input(t!("edit.search_keys").into_owned(), window, cx);
+		let _search = cx.subscribe_in(&search, window, |_, _, event: &InputEvent, _, cx| {
+			if matches!(event, InputEvent::Change) {
+				cx.notify();
+			}
+		});
+		Self {
+			name: input(t!("edit.new_name").into_owned(), window, cx),
+			value: input(t!("edit.new_value").into_owned(), window, cx),
+			search,
+			kind: PrefKind::String,
+			error: None,
+			_search,
+		}
 	}
 }
 
