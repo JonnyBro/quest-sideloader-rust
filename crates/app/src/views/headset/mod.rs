@@ -93,6 +93,7 @@ struct Row {
 	/// Unix seconds of the last install or update.
 	installed: Option<u64>,
 	disabled: bool,
+	offline: bool,
 }
 
 pub enum HeadsetEvent {
@@ -236,12 +237,17 @@ impl HeadsetView {
 	}
 
 	fn sync_files_root(&mut self, cx: &mut Context<Self>) {
-		let root = self.root_allowed
+		let root = self.root_works();
+		self.files.update(cx, |f, cx| f.set_root(root, cx));
+	}
+
+	/// Root is on in the settings and `su` worked on the last refresh.
+	fn root_works(&self) -> bool {
+		self.root_allowed
 			&& self
 				.device_details()
 				.and_then(|d| d.root.as_ref())
-				.is_some_and(|r| r.granted);
-		self.files.update(cx, |f, cx| f.set_root(root, cx));
+				.is_some_and(|r| r.granted)
 	}
 
 	pub fn set_listing(
@@ -388,6 +394,7 @@ impl HeadsetView {
 				}),
 				installed: package.installed,
 				disabled: package.disabled,
+				offline: package.offline,
 				app: AppInfo {
 					package: package.name.clone(),
 					name,

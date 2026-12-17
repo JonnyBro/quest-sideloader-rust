@@ -153,6 +153,12 @@ pub enum Command {
 		serial: String,
 		enabled: bool,
 	},
+	/// Root only; lasts until the headset restarts.
+	SetOffline {
+		serial: String,
+		package: String,
+		offline: bool,
+	},
 	RefreshDevice(String),
 	/// Answered with [`Event::AppLabels`]; only new app versions are read.
 	ReadAppLabels(String),

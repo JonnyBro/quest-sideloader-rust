@@ -637,6 +637,29 @@ pub(super) async fn run(
 					device.set_proximity(enabled).await
 				});
 			}
+			Command::SetOffline {
+				serial,
+				package,
+				offline,
+			} => {
+				let (device, sink) = (state.adb.device(serial), state.sink.clone());
+				tokio::spawn(async move {
+					match device.set_offline(&package, offline).await {
+						Ok(()) => sink.emit(Event::Notice(
+							if offline {
+								t!("eng.offline_on", package = package)
+							} else {
+								t!("eng.offline_off", package = package)
+							}
+							.into_owned(),
+						)),
+						Err(e) => sink.emit(Event::Error(
+							t!("eng.offline_failed", package = package, error = e).into_owned(),
+						)),
+					}
+					devices::spawn_fetch_info(device, sink);
+				});
+			}
 			Command::IgnoreContribution(package) => {
 				let mut settings = state.settings.clone();
 				if !settings.contribute_ignored.contains(&package) {

@@ -6,6 +6,7 @@ pub mod browse;
 mod device;
 mod error;
 mod firmware;
+mod network;
 mod parse;
 mod protocol;
 mod root;

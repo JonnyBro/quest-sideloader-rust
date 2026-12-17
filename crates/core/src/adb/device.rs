@@ -150,7 +150,7 @@ impl Device {
 	pub async fn third_party_packages(&self) -> Result<Vec<Package>, AdbError> {
 		let mut packages = parse_packages(
 			&self
-				.shell_ok("pm list packages -3 -f --show-versioncode")
+				.shell_ok("pm list packages -3 -f -U --show-versioncode")
 				.await?,
 		);
 		let paths: Vec<String> = packages
@@ -173,6 +173,16 @@ impl Device {
 			let times = parse_stat_times(&out.stdout);
 			for package in &mut packages {
 				package.installed = package.apk.as_ref().and_then(|apk| times.get(apk).copied());
+			}
+		}
+		if self.has_root().await {
+			match self.offline_uids().await {
+				Ok(uids) => {
+					for package in &mut packages {
+						package.offline = package.uid.is_some_and(|uid| uids.contains(&uid));
+					}
+				}
+				Err(e) => tracing::warn!("couldn't read the firewall rules: {e}"),
 			}
 		}
 		Ok(packages)
