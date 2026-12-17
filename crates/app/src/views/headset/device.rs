@@ -1,6 +1,27 @@
 use super::*;
 
 impl HeadsetView {
+	fn save_diagnostics(&mut self, cx: &mut Context<Self>) {
+		let Some(serial) = self.serial.clone() else {
+			return;
+		};
+		let dest = cx.prompt_for_paths(PathPromptOptions {
+			files: false,
+			directories: true,
+			multiple: false,
+			prompt: None,
+		});
+		let engine = self.engine.clone();
+		cx.spawn(async move |_, _| {
+			if let Ok(Ok(Some(mut dirs))) = dest.await
+				&& let Some(dest) = dirs.pop()
+			{
+				engine.send(Command::SaveDiagnostics { serial, dest });
+			}
+		})
+		.detach();
+	}
+
 	pub(super) fn find_leftovers(&mut self, cx: &mut Context<Self>) {
 		if let Some(serial) = self.serial.clone() {
 			self.searching_leftovers = true;
@@ -155,7 +176,7 @@ impl HeadsetView {
 		.into_any_element()
 	}
 
-	pub(super) fn device_section(&self, cx: &mut Context<Self>) -> AnyElement {
+	pub(super) fn device_section(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
 		let theme = cx.theme().clone();
 		let details = self.device_details();
 		let info = self.info.as_ref();
@@ -331,6 +352,43 @@ impl HeadsetView {
 			));
 		}
 
+		let mut chips: Facts = Vec::new();
+		let mut sensors: Vec<(String, f32)> = Vec::new();
+		if let Some(d) = details {
+			for cluster in &d.chips.cpu {
+				chips.push((
+					format!("CPU {}", core_range(&cluster.cpus)),
+					format!(
+						"{} / {} {}, {}",
+						cluster.mhz,
+						cluster.max_mhz,
+						t!("hs.mhz"),
+						cluster.governor
+					),
+					true,
+				));
+			}
+			if let (Some(mhz), Some(max)) = (d.chips.gpu_mhz, d.chips.gpu_max_mhz) {
+				let mut value = format!("{mhz} / {max} {}", t!("hs.mhz"));
+				if let Some(busy) = d.chips.gpu_busy {
+					value.push_str(&format!(", {busy}%"));
+				}
+				chips.push(("GPU".to_owned(), value, true));
+			}
+			sensors.clone_from(&d.chips.sensors);
+		}
+		// One width for every card, so the values line up across them.
+		let (left, right) = (t!("hs.left_controller"), t!("hs.right_controller"));
+		let label_w = text_width(
+			system
+				.iter()
+				.chain(&power)
+				.chain(&network)
+				.chain(&chips)
+				.map(|(label, _, _)| label.as_str())
+				.chain([left.as_ref(), right.as_ref()]),
+			window,
+		) + px(8.);
 		let fact_rows = |facts: Facts| {
 			v_flex().children(facts.into_iter().map(|(label, value, mono)| {
 				h_flex()
@@ -338,7 +396,7 @@ impl HeadsetView {
 					.py_1()
 					.child(
 						div()
-							.w(px(150.))
+							.w(label_w)
 							.flex_shrink_0()
 							.text_color(theme.muted_foreground)
 							.child(label),
@@ -405,18 +463,59 @@ impl HeadsetView {
 						&theme,
 					)),
 			)
-			.when(!network.is_empty(), |d| {
-				d.child(v_flex().flex_1().min_w(px(340.)).child(card(
-					t!("hs.sec_network").into(),
-					fact_rows(network),
-					&theme,
-				)))
+			.when(!network.is_empty() || !chips.is_empty(), |d| {
+				d.child(
+					v_flex()
+						.gap_4()
+						.flex_1()
+						.min_w(px(340.))
+						.when(!network.is_empty(), |d| {
+							d.child(card(
+								t!("hs.sec_network").into(),
+								fact_rows(network),
+								&theme,
+							))
+						})
+						.when(!chips.is_empty(), |d| {
+							d.child(card(t!("hs.sec_chips").into(), fact_rows(chips), &theme))
+						}),
+				)
 			});
+		let sensor_card = (!sensors.is_empty()).then(|| {
+			card(
+				t!("hs.sec_sensors").into(),
+				h_flex()
+					.flex_wrap()
+					.gap_x_6()
+					.gap_y_1()
+					.children(sensors.into_iter().map(|(name, temp)| {
+						h_flex()
+							.w(px(220.))
+							.gap_2()
+							.child(
+								div()
+									.flex_1()
+									.min_w_0()
+									.truncate()
+									.text_color(theme.muted_foreground)
+									.child(name),
+							)
+							.child(div().mono(cx).child(format!("{temp:.1} °C")))
+					})),
+				&theme,
+			)
+		});
 
 		div()
 			.size_full()
 			.overflow_y_scrollbar()
-			.child(div().p_5().child(info_cards))
+			.child(
+				v_flex()
+					.gap_4()
+					.p_5()
+					.child(info_cards)
+					.children(sensor_card),
+			)
 			.into_any_element()
 	}
 
@@ -537,6 +636,17 @@ impl HeadsetView {
 			.child(group(t!("hs.group_screen"), screen))
 			.child(group(t!("hs.group_system"), system))
 			.child(group(
+				t!("hs.group_diagnostics"),
+				h_flex().gap_2().child(
+					Button::new("diagnostics")
+						.label(t!("hs.save_diagnostics"))
+						.outline()
+						.small()
+						.tooltip(t!("hs.save_diagnostics_hint"))
+						.on_click(cx.listener(|this, _, _, cx| this.save_diagnostics(cx))),
+				),
+			))
+			.child(group(
 				t!("hs.group_power"),
 				h_flex().gap_2().child(self.reboot_menu()),
 			));
@@ -612,6 +722,33 @@ impl HeadsetView {
 				}
 			}));
 
+		let native = details
+			.and_then(|d| d.display.as_deref())
+			.and_then(eye_size);
+		let engine = self.engine.clone();
+		let serial = self.serial.clone().unwrap_or_default();
+		let preset_menu = Button::new("tweak-presets")
+			.label(t!("hs.presets"))
+			.outline()
+			.small()
+			.dropdown_caret(true)
+			.tooltip(t!("hs.presets_hint"))
+			.dropdown_menu(move |mut menu: PopupMenu, _, _| {
+				for (label, values) in presets(native.as_deref()) {
+					let (engine, serial) = (engine.clone(), serial.clone());
+					menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, _| {
+						for (tweak, value) in &values {
+							engine.send(Command::SetTweak {
+								serial: serial.clone(),
+								tweak: *tweak,
+								value: value.clone(),
+							});
+						}
+					}));
+				}
+				menu
+			});
+
 		div()
 			.size_full()
 			.overflow_y_scrollbar()
@@ -632,7 +769,10 @@ impl HeadsetView {
 							.child(
 								card(
 									t!("hs.performance").into(),
-									v_flex().gap_3().child(tweaks).child(h_flex().child(reset)),
+									v_flex()
+										.gap_3()
+										.child(tweaks)
+										.child(h_flex().gap_2().child(preset_menu).child(reset)),
 									&theme,
 								)
 								.flex_1()
@@ -839,6 +979,56 @@ impl HeadsetView {
 				}
 				menu
 			})
+	}
+}
+
+/// Every setting at once; an empty value is the headset's default.
+fn presets(native: Option<&str>) -> Vec<(String, Vec<(Tweak, String)>)> {
+	// A quarter more than the panel, in steps the runtime likes.
+	let sharper = native
+		.and_then(|n| n.split_once('x'))
+		.and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
+		.map(|(w, h)| format!("{}x{}", w * 5 / 4 / 16 * 16, h * 5 / 4 / 16 * 16))
+		.unwrap_or_default();
+	let set = |values: [&str; 5]| {
+		[
+			Tweak::RefreshRate,
+			Tweak::CpuLevel,
+			Tweak::GpuLevel,
+			Tweak::TextureSize,
+			Tweak::Foveation,
+		]
+		.into_iter()
+		.zip(values.map(str::to_owned))
+		.collect::<Vec<_>>()
+	};
+	vec![
+		(
+			t!("hs.preset_battery").into_owned(),
+			set(["72", "1", "1", "", "3"]),
+		),
+		(
+			t!("hs.preset_smooth").into_owned(),
+			set(["120", "4", "4", "", "2"]),
+		),
+		(
+			t!("hs.preset_quality").into_owned(),
+			set(["90", "4", "4", &sharper, "0"]),
+		),
+	]
+}
+
+/// `2 3 4 5` -> `2-5`; anything else as it is.
+fn core_range(cpus: &str) -> String {
+	let ids: Vec<u32> = cpus
+		.split_whitespace()
+		.filter_map(|c| c.parse().ok())
+		.collect();
+	match (ids.first(), ids.last()) {
+		(Some(first), Some(last)) if ids.len() > 1 && ids.windows(2).all(|w| w[1] == w[0] + 1) => {
+			format!("{first}-{last}")
+		}
+		_ => cpus.trim().to_owned(),
 	}
 }
 

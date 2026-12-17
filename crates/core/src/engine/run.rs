@@ -301,6 +301,16 @@ pub(super) async fn run(
 				);
 				state.tasks.insert(id, entry);
 			}
+			Command::SaveDiagnostics { serial, dest } => {
+				let id = state.new_task_id();
+				let entry = files::spawn_diagnostics(
+					id,
+					state.adb.device(serial),
+					dest,
+					state.sink.clone(),
+				);
+				state.tasks.insert(id, entry);
+			}
 			Command::PushFiles { serial, local, dir } => {
 				let id = state.new_task_id();
 				let entry =

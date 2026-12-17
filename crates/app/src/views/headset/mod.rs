@@ -42,7 +42,7 @@ use crate::theme::Mono;
 use crate::ui_state::HeadsetPrefs;
 use crate::widgets::{
 	Confirm, ScrollList, card, centered, column_header, confirm, content_width, fit_columns,
-	format_date, open_folder, send_item, soft_tag, table_row, update_tip, with_tip,
+	format_date, open_folder, send_item, soft_tag, table_row, text_width, update_tip, with_tip,
 };
 
 type Details = Result<(DeviceDetails, HashMap<String, AppUsage>), String>;
@@ -580,7 +580,7 @@ impl Render for HeadsetView {
 				self.app_cols = [fit[0], fit[1], fit[2], fit[3]];
 				self.apps_section(cx)
 			}
-			Section::Device => self.device_section(cx),
+			Section::Device => self.device_section(window, cx),
 			Section::Tools => self.tools_section(cx),
 			Section::Backups => {
 				let fit = fit_columns(

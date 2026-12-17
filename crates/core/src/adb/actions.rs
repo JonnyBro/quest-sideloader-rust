@@ -74,6 +74,28 @@ pub struct DeviceDetails {
 	pub wifi: Option<WifiLink>,
 	pub controllers: Vec<Controller>,
 	pub root: Option<RootInfo>,
+	/// Boxed to keep the event that carries these small.
+	pub chips: Box<Chips>,
+}
+
+/// Clock speeds and temperatures as the kernel reports them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Chips {
+	pub cpu: Vec<CpuCluster>,
+	pub gpu_mhz: Option<u32>,
+	pub gpu_max_mhz: Option<u32>,
+	pub gpu_busy: Option<u8>,
+	/// Every thermal zone with a reading, in degrees Celsius; root only.
+	pub sensors: Vec<(String, f32)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CpuCluster {
+	/// Like `2 3 4 5`.
+	pub cpus: String,
+	pub mhz: u32,
+	pub max_mhz: u32,
+	pub governor: String,
 }
 
 /// A root manager found on the headset, seen without asking `su`.
@@ -680,6 +702,13 @@ impl Device {
 		// Checked on every refresh: a refusal isn't cached, so this headset's
 		// current answer is what the files view goes by.
 		let granted = root.is_some() && self.has_root().await;
+		let chips = self.shell(CHIPS).await.ok();
+		// Thermal zones are closed to shell.
+		let sensors = if granted {
+			self.shell(&super::su(SENSORS)).await.ok()
+		} else {
+			None
+		};
 		let blocked = |what: Blockable| {
 			disabled
 				.as_deref()
@@ -729,6 +758,12 @@ impl Device {
 				.map(|c| parse_controllers(&c.stdout))
 				.unwrap_or_default(),
 			root: root.map(|magisk| RootInfo { magisk, granted }),
+			chips: Box::new(Chips {
+				sensors: sensors
+					.map(|s| parse_sensors(&s.stdout))
+					.unwrap_or_default(),
+				..chips.map(|c| parse_chips(&c.stdout)).unwrap_or_default()
+			}),
 		})
 	}
 
@@ -847,6 +882,55 @@ fn parse_wm_size(text: &str) -> Option<String> {
 		let v = l.split_once("size:")?.1.trim();
 		(!v.is_empty()).then(|| v.to_owned())
 	})
+}
+
+pub(crate) const CHIPS: &str = "for p in /sys/devices/system/cpu/cpufreq/policy*; do \
+	echo \"cpu|$(cat $p/related_cpus)|$(cat $p/scaling_cur_freq)|$(cat $p/scaling_max_freq)|$(cat $p/scaling_governor)\"; done; \
+	g=/sys/class/kgsl/kgsl-3d0; echo \"gpu|$(cat $g/gpuclk)|$(cat $g/max_gpuclk)|$(cat $g/gpu_busy_percentage)\"";
+pub(crate) const SENSORS: &str = "for z in /sys/class/thermal/thermal_zone*; do \
+	echo \"$(cat $z/type)|$(cat $z/temp)\"; done 2>/dev/null";
+
+/// `cpu|cpus|kHz|max kHz|governor` and `gpu|Hz|max Hz|busy %` lines.
+fn parse_chips(text: &str) -> Chips {
+	let mut chips = Chips::default();
+	for line in text.lines() {
+		let parts: Vec<&str> = line.split('|').map(str::trim).collect();
+		match parts.as_slice() {
+			["cpu", cpus, khz, max, governor] => {
+				if let (Ok(khz), Ok(max)) = (khz.parse::<u32>(), max.parse::<u32>()) {
+					chips.cpu.push(CpuCluster {
+						cpus: (*cpus).to_owned(),
+						mhz: khz / 1000,
+						max_mhz: max / 1000,
+						governor: (*governor).to_owned(),
+					});
+				}
+			}
+			["gpu", hz, max, busy] => {
+				chips.gpu_mhz = hz.parse::<u64>().ok().map(|h| (h / 1_000_000) as u32);
+				chips.gpu_max_mhz = max.parse::<u64>().ok().map(|h| (h / 1_000_000) as u32);
+				chips.gpu_busy = busy.trim_end_matches('%').trim().parse().ok();
+			}
+			_ => {}
+		}
+	}
+	chips
+}
+
+/// `type|millidegrees` lines; zones without a sane reading are left out.
+fn parse_sensors(text: &str) -> Vec<(String, f32)> {
+	let mut sensors: Vec<(String, f32)> = text
+		.lines()
+		.filter_map(|line| {
+			let (name, temp) = line.split_once('|')?;
+			let temp = temp.trim().parse::<i64>().ok()? as f32 / 1000.0;
+			(!name.trim().is_empty() && temp > 0.0 && temp < 150.0)
+				.then(|| (name.trim().to_owned(), temp))
+		})
+		.collect();
+	sensors.sort_by(|a, b| a.0.cmp(&b.0));
+	sensors.dedup_by(|a, b| a.0 == b.0);
+	sensors
 }
 
 /// The SoC sensor from `Temperature{mValue=35.3, mType=3, mName=soc-usr, ...}` lines.
@@ -1082,6 +1166,27 @@ mod tests {
 				("com.beatgames.beatsaber".to_owned(), 123_456_789),
 				("moe.shizuku.privileged.api".to_owned(), 28_672),
 			]
+		);
+	}
+
+	#[test]
+	fn chips_and_sensors() {
+		let chips = parse_chips(
+			"cpu|0 1|691200|2054400|schedutil\n\
+			cpu|2 3 4 5|1651200|2361600|schedutil\n\
+			gpu|285000000|690000000|0 %\n",
+		);
+		assert_eq!(chips.cpu.len(), 2);
+		assert_eq!(chips.cpu[1].cpus, "2 3 4 5");
+		assert_eq!((chips.cpu[1].mhz, chips.cpu[1].max_mhz), (1651, 2361));
+		assert_eq!(chips.gpu_mhz, Some(285));
+		assert_eq!(chips.gpu_max_mhz, Some(690));
+		assert_eq!(chips.gpu_busy, Some(0));
+
+		let sensors = parse_sensors("cpu-0-0|35400\nbattery|-40000\nskin|\ngpu|41000\n");
+		assert_eq!(
+			sensors,
+			[("cpu-0-0".to_owned(), 35.4), ("gpu".to_owned(), 41.0)]
 		);
 	}
 

@@ -116,6 +116,95 @@ pub(super) fn spawn_pull(
 	entry(handle, tracker)
 }
 
+pub(super) fn spawn_diagnostics(
+	id: u64,
+	device: Device,
+	dest: PathBuf,
+	sink: EventSink,
+) -> TaskEntry {
+	let tracker = tracker(
+		id,
+		TaskKind::PullFiles,
+		&device,
+		t!("diag.title").into_owned(),
+		&sink,
+	);
+	let t = tracker.clone();
+	let handle = tokio::spawn(async move {
+		let secs = std::time::SystemTime::now()
+			.duration_since(std::time::UNIX_EPOCH)
+			.map_or(0, |d| d.as_secs());
+		let name = format!(
+			"quest-diagnostics-{}-{secs}",
+			device.serial().replace([':', '.'], "_")
+		);
+		let dir = dest.join(name);
+		let result = async {
+			let root = device.has_root().await;
+			let as_root = |command: &str| {
+				if root {
+					crate::adb::su(command)
+				} else {
+					command.to_owned()
+				}
+			};
+			let mut files = vec![
+				("logcat.txt", "logcat -b all -d".to_owned()),
+				("getprop.txt", "getprop".to_owned()),
+				(
+					"packages.txt",
+					"pm list packages -f -U --show-versioncode".to_owned(),
+				),
+				("clocks.txt", crate::adb::CHIPS.to_owned()),
+			];
+			if root {
+				files.push(("dmesg.txt", as_root("dmesg")));
+				files.push(("sensors.txt", as_root(crate::adb::SENSORS)));
+			}
+			let mut problems = Vec::new();
+			for (name, command) in &files {
+				t.stage(t!("diag.saving", name = name));
+				let (code, stderr) = device.shell_to_file(command, &dir.join(name)).await?;
+				if code != Some(0) && !stderr.trim().is_empty() {
+					problems.push(format!("{name}: {}", stderr.trim()));
+				}
+			}
+			if root {
+				t.stage(t!("diag.crashes"));
+				let paths = ["/data/tombstones".to_owned(), "/data/anr".to_owned()];
+				let (plan, _) = device.pull_plan(&paths, &dir).await?;
+				let skipped = device.pull_readable(&plan, &|_| {}).await?;
+				let retry: Vec<_> = plan
+					.iter()
+					.filter(|(remote, _)| skipped.contains(remote))
+					.cloned()
+					.collect();
+				for remote in device.pull_with_root(&retry, &|_| {}).await {
+					problems.push(format!("{remote}: unreadable"));
+				}
+			} else {
+				t.report(Update::Warning(t!("diag.no_root").into_owned()));
+			}
+			Ok::<_, crate::adb::AdbError>(problems)
+		}
+		.await;
+		match result {
+			Ok(problems) => {
+				for problem in problems {
+					tracing::warn!("diagnostics: {problem}");
+				}
+				t.finish(
+					TaskState::Done,
+					Some(t!("diag.saved").into_owned()),
+					Some(dir),
+				)
+			}
+			Err(e) => t.finish(TaskState::Failed(e.to_string()), None, None),
+		}
+	});
+	entry(handle, tracker)
+}
+
 pub(super) fn spawn_push(
 	id: u64,
 	device: Device,

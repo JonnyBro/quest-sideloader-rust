@@ -81,6 +81,11 @@ pub enum Command {
 		paths: Vec<String>,
 		dest: PathBuf,
 	},
+	/// Logs, clocks and, with root, crash reports into a new folder in `dest`.
+	SaveDiagnostics {
+		serial: String,
+		dest: PathBuf,
+	},
 	PushFiles {
 		serial: String,
 		local: Vec<PathBuf>,

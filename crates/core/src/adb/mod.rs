@@ -15,9 +15,10 @@ mod sync;
 pub(crate) mod testing;
 
 pub use actions::{
-	AppUsage, BatteryHealth, Blockable, Controller, ControllerSide, DeviceDetails, Leftover, Power,
-	PowerSource, RebootMode, SafetyCheck, Tweak, WifiLink,
+	AppUsage, BatteryHealth, Blockable, Chips, Controller, ControllerSide, CpuCluster,
+	DeviceDetails, Leftover, Power, PowerSource, RebootMode, SafetyCheck, Tweak, WifiLink,
 };
+pub(crate) use actions::{CHIPS, SENSORS};
 pub use browse::RemoteEntry;
 pub use device::{Device, OutputStream, ShellOutput};
 pub use error::AdbError;
