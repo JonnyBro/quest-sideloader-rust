@@ -315,7 +315,7 @@ impl Shell {
 		);
 		let headset = cx.new(|cx| {
 			let mut view = HeadsetView::new(engine.clone(), window, cx);
-			view.set_prefs(&ui.headset);
+			view.set_prefs(&ui.headset, cx);
 			view.set_copies(copies.clone());
 			view.set_held(held_updates(&settings), cx);
 			view.set_root(settings.use_root, cx);
@@ -544,7 +544,7 @@ impl Shell {
 	}
 
 	fn save_ui(&self, bounds: WindowBounds, cx: &App) {
-		let headset = self.headset.read(cx).prefs();
+		let headset = self.headset.read(cx).prefs(cx);
 		let catalog = self.catalog.read(cx).prefs();
 		UiState {
 			window: Some(SavedBounds::from_window(bounds)),

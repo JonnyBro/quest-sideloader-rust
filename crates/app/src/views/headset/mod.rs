@@ -174,19 +174,22 @@ impl HeadsetView {
 		}
 	}
 
-	pub fn set_prefs(&mut self, prefs: &HeadsetPrefs) {
+	pub fn set_prefs(&mut self, prefs: &HeadsetPrefs, cx: &mut Context<Self>) {
 		self.sort = prefs.sort;
 		self.descending = prefs.descending;
 		self.show_system = prefs.show_system;
 		self.show_disabled = prefs.show_disabled;
+		let ok = prefs.outside_storage_ok;
+		self.files.update(cx, |f, _| f.set_outside_ok(ok));
 	}
 
-	pub fn prefs(&self) -> HeadsetPrefs {
+	pub fn prefs(&self, cx: &App) -> HeadsetPrefs {
 		HeadsetPrefs {
 			sort: self.sort,
 			descending: self.descending,
 			show_system: self.show_system,
 			show_disabled: self.show_disabled,
+			outside_storage_ok: self.files.read(cx).outside_ok(),
 		}
 	}
 

@@ -243,6 +243,18 @@ files.back_to_storage:
   en: "Back to /sdcard"
   ru: "Вернуться в /sdcard"
   uk: "Повернутися до /sdcard"
+files.outside_title:
+  en: "Change files outside /sdcard?"
+  ru: "Изменять файлы за пределами /sdcard?"
+  uk: "Змінювати файли за межами /sdcard?"
+files.outside_text:
+  en: "Outside /sdcard files are changed as root, and the system and apps rely on them. A wrong delete or edit there can reset app data, break the system or stop the headset from starting, and it can't be undone. System folders such as /data/system and /data/data themselves can't be deleted, moved or renamed. Download a copy of a file before changing it. This warning is shown only once."
+  ru: "За пределами /sdcard файлы меняются от root, и на них опираются система и приложения. Ошибочное удаление или правка там может сбросить данные приложений, сломать систему или помешать шлему загрузиться, и отменить это нельзя. Сами системные папки вроде /data/system и /data/data удалить, перенести или переименовать нельзя. Перед изменением файла скачайте его копию. Это предупреждение показывается один раз."
+  uk: "За межами /sdcard файли змінюються від root, і на них покладаються система та застосунки. Помилкове видалення чи правка там може скинути дані застосунків, зламати систему або завадити шолому завантажитися, і скасувати це не можна. Самі системні теки на кшталт /data/system і /data/data видалити, перемістити чи перейменувати не можна. Перед зміною файлу завантажте його копію. Це попередження показується один раз."
+files.outside_ok:
+  en: "I understand"
+  ru: "Понятно"
+  uk: "Зрозуміло"
 files.read_only:
   en: "Outside /sdcard, files can only be viewed and downloaded."
   ru: "За пределами /sdcard файлы можно только смотреть и скачивать."
@@ -472,9 +484,9 @@ hs.app_safety_on_title:
   ru: "Включить App Safety?"
   uk: "Увімкнути App Safety?"
 hs.app_safety_off_text:
-  en: "Turns off the App Safety checks, clears com.oculus.ocms data and restarts the headset's interface. A system update or a headset restart may turn the checks back on; if so, do this again."
-  ru: "Отключает проверки App Safety, очищает данные com.oculus.ocms и перезапускает интерфейс шлема. После обновления системы или перезагрузки шлема проверки могут включиться снова, тогда отключите их ещё раз."
-  uk: "Вимикає перевірки App Safety, очищає дані com.oculus.ocms і перезапускає інтерфейс шолома. Після оновлення системи або перезавантаження шолома перевірки можуть увімкнутися знову, тоді вимкніть їх ще раз."
+  en: "Turns off the App Safety checks, clears com.oculus.ocms data and restarts the headset's interface. A system update or a headset restart may turn the checks back on; if so, do this again. With root, the app itself is also turned off from the next restart."
+  ru: "Отключает проверки App Safety, очищает данные com.oculus.ocms и перезапускает интерфейс шлема. После обновления системы или перезагрузки шлема проверки могут включиться снова, тогда отключите их ещё раз. С root само приложение тоже отключается, начиная со следующей перезагрузки."
+  uk: "Вимикає перевірки App Safety, очищає дані com.oculus.ocms і перезапускає інтерфейс шолома. Після оновлення системи або перезавантаження шолома перевірки можуть увімкнутися знову, тоді вимкніть їх ще раз. З root сам застосунок теж вимикається, починаючи з наступного перезавантаження."
 hs.app_safety_on_text:
   en: "Turns the App Safety checks back on, clears com.oculus.ocms data and restarts the headset's interface. Sideloaded apps may be flagged or blocked again."
   ru: "Возвращает проверки App Safety, очищает данные com.oculus.ocms и перезапускает интерфейс шлема. Установленные вручную приложения снова могут помечаться или блокироваться."
@@ -632,9 +644,9 @@ hs.updates_on:
   ru: "Включить обновления ОС"
   uk: "Увімкнути оновлення ОС"
 hs.updates_hint:
-  en: "Disables or enables com.oculus.updater, the app that downloads and installs headset firmware. Newer firmware may not allow disabling it."
-  ru: "Отключает или включает com.oculus.updater, приложение, которое скачивает и ставит прошивки шлема. Новые прошивки могут не дать его отключить."
-  uk: "Вимикає або вмикає com.oculus.updater, застосунок, який завантажує та встановлює прошивки шолома. Нові прошивки можуть не дати його вимкнути."
+  en: "Disables or enables com.oculus.updater, the app that downloads and installs headset firmware. Newer firmware may not allow disabling it. With root, its saved state is changed, which takes effect after a restart."
+  ru: "Отключает или включает com.oculus.updater, приложение, которое скачивает и ставит прошивки шлема. Новые прошивки могут не дать его отключить. С root меняется его сохраненное состояние, оно применится после перезагрузки."
+  uk: "Вимикає або вмикає com.oculus.updater, застосунок, який завантажує та встановлює прошивки шолома. Нові прошивки можуть не дати його вимкнути. З root змінюється його збережений стан, він застосується після перезавантаження."
 hs.store_off:
   en: "Turn off Store"
   ru: "Отключить Store"
@@ -1344,9 +1356,9 @@ set.use_root:
   ru: "Использовать root (su), если на шлеме есть Magisk"
   uk: "Використовувати root (su), якщо на шоломі є Magisk"
 set.use_root_hint:
-  en: "Backups then include the private data of any game, not only debuggable ones. Files copied into Android/data and obb are owned by the game itself. The file manager can view and download files outside /sdcard, and protected system apps such as the OS updater can be turned off. Shell needs root access in Magisk on the headset: older versions ask the first time, and from 31.1 it is granted in advance on the Superuser tab."
-  ru: "Тогда бэкапы включают личные данные любой игры, а не только debuggable. Владельцем файлов, скопированных в Android/data и obb, становится сама игра. Файловый менеджер может смотреть и скачивать файлы за пределами /sdcard, а защищенные системные приложения, например обновления ОС, можно отключить. Shell нужен root-доступ в Magisk на шлеме: старые версии спрашивают при первом запросе, а с 31.1 его выдают заранее на вкладке Суперпользователь."
-  uk: "Тоді резервні копії містять особисті дані будь-якої гри, а не лише debuggable. Власником файлів, скопійованих в Android/data та obb, стає сама гра. Файловий менеджер може переглядати та завантажувати файли за межами /sdcard, а захищені системні застосунки, наприклад оновлення ОС, можна вимкнути. Shell потрібен root-доступ у Magisk на шоломі: старі версії питають під час першого запиту, а з 31.1 його надають заздалегідь на вкладці Суперкористувач."
+  en: "Backups then include the private data of any game, not only debuggable ones. Files copied into Android/data and obb are owned by the game itself. The file manager can view, download and change files outside /sdcard, and protected system apps such as the OS updater can be turned off. Shell needs root access in Magisk on the headset: older versions ask the first time, and from 31.1 it is granted in advance on the Superuser tab."
+  ru: "Тогда бэкапы включают личные данные любой игры, а не только debuggable. Владельцем файлов, скопированных в Android/data и obb, становится сама игра. Файловый менеджер может смотреть, скачивать и менять файлы за пределами /sdcard, а защищенные системные приложения, например обновления ОС, можно отключить. Shell нужен root-доступ в Magisk на шлеме: старые версии спрашивают при первом запросе, а с 31.1 его выдают заранее на вкладке Суперпользователь."
+  uk: "Тоді резервні копії містять особисті дані будь-якої гри, а не лише debuggable. Власником файлів, скопійованих в Android/data та obb, стає сама гра. Файловий менеджер може переглядати, завантажувати та змінювати файли за межами /sdcard, а захищені системні застосунки, наприклад оновлення ОС, можна вимкнути. Shell потрібен root-доступ у Magisk на шоломі: старі версії питають під час першого запиту, а з 31.1 його надають заздалегідь на вкладці Суперкористувач."
 set.adb_binary:
   en: "ADB binary"
   ru: "Программа ADB"

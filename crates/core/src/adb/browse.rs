@@ -8,8 +8,31 @@ use super::{AdbError, Device};
 /// Copying a big folder on the headset's own storage takes a while.
 const PASTE_TIMEOUT: Duration = Duration::from_secs(3600);
 
-/// Where the file manager starts; nothing outside it can be deleted.
+/// Where the file manager starts; outside it only root may change anything.
 pub const STORAGE_ROOT: &str = "/sdcard";
+/// Root uploads wait here, where adb's file transfer may write.
+const UPLOAD_STAGING: &str = "/data/local/tmp/qsr-upload";
+/// Folders the system lives in: never deleted, moved or renamed, even by root.
+const GUARDED: &[&str] = &[
+	STORAGE_ROOT,
+	"/data/adb",
+	"/data/app",
+	"/data/data",
+	"/data/local",
+	"/data/local/tmp",
+	"/data/media",
+	"/data/media/0",
+	"/data/misc",
+	"/data/system",
+	"/data/system/users",
+	"/data/system/users/0",
+	"/data/system_ce",
+	"/data/system_de",
+	"/data/user",
+	"/data/user/0",
+	"/data/user_de",
+	"/data/user_de/0",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteEntry {
@@ -29,6 +52,18 @@ pub fn in_storage(path: &str) -> bool {
 	let path = path.trim_end_matches('/');
 	(path == STORAGE_ROOT || path.starts_with(&format!("{STORAGE_ROOT}/")))
 		&& !path.split('/').any(|part| part == "..")
+}
+
+/// Absolute, with no `..` to climb out.
+pub fn valid_path(path: &str) -> bool {
+	path.starts_with('/') && !path.contains('\0') && !path.split('/').any(|part| part == "..")
+}
+
+/// May be deleted, moved or renamed: not a top-level folder and not one the
+/// system lives in.
+pub fn removable(path: &str) -> bool {
+	let path = path.trim_end_matches('/');
+	valid_path(path) && path.matches('/').count() >= 2 && !GUARDED.contains(&path)
 }
 
 /// A single file or folder name, not a path.
@@ -143,6 +178,101 @@ impl Device {
 		}
 	}
 
+	/// Whether a change touching `paths` runs as root: only outside `/sdcard`,
+	/// and only when root works.
+	async fn writes_as_root(&self, paths: &[&str]) -> Result<bool, AdbError> {
+		if paths.iter().all(|p| in_storage(p)) {
+			Ok(false)
+		} else if self.has_root().await {
+			Ok(true)
+		} else {
+			Err(AdbError::Server(t!("err.root_needed").into_owned()))
+		}
+	}
+
+	/// Root uploads land in a staging folder first, then root copies them into
+	/// place. An existing file is deleted and created again, since on Quest
+	/// root may not overwrite system files; it keeps its owner, mode and label.
+	pub async fn push_as_root(
+		&self,
+		local: &Path,
+		dir: &str,
+		name: &str,
+		progress: super::Progress<'_>,
+	) -> Result<(), AdbError> {
+		if !valid_name(name) || !valid_path(dir) {
+			return Err(AdbError::Protocol(format!(
+				"refusing to touch {dir}/{name}"
+			)));
+		}
+		if !self.writes_as_root(&[dir]).await? {
+			return self.push(local, &join(dir, name), progress).await;
+		}
+		let staged = join(UPLOAD_STAGING, name);
+		self.shell(&format!(
+			"rm -rf {staged}; mkdir -p {UPLOAD_STAGING}",
+			staged = shell_words::quote(&staged)
+		))
+		.await?;
+		let pushed = self.push(local, &staged, progress).await;
+		let result = match pushed {
+			Ok(()) => self.place_staged(&staged, dir, name).await,
+			Err(e) => Err(e),
+		};
+		let _ = self
+			.shell(&super::su(&format!("rm -rf {UPLOAD_STAGING}")))
+			.await;
+		result
+	}
+
+	async fn place_staged(&self, staged: &str, dir: &str, name: &str) -> Result<(), AdbError> {
+		let dir = super::root_path(dir);
+		let script = format!(
+			"s={s}; d={d}; t={t}; \
+			if [ -d \"$s\" ]; then \
+				mkdir -p \"$t\" && cp -R \"$s/.\" \"$t/\" && chown -R \"$(stat -c %u:%g \"$d\")\" \"$t\" && restorecon -R \"$t\"; \
+			elif [ -e \"$t\" ]; then \
+				o=$(stat -c %u:%g \"$t\") && m=$(stat -c %a \"$t\") && c=$(ls -Zd \"$t\" | cut -d ' ' -f 1) && \
+				rm -f \"$t\" && cp \"$s\" \"$t\" && chown \"$o\" \"$t\" && chmod \"$m\" \"$t\" && \
+				{{ chcon \"$c\" \"$t\" || restorecon \"$t\"; }}; \
+			else \
+				cp \"$s\" \"$t\" && chown \"$(stat -c %u:%g \"$d\")\" \"$t\" && restorecon \"$t\"; \
+			fi",
+			s = shell_words::quote(staged),
+			d = shell_words::quote(&dir),
+			t = shell_words::quote(&join(&dir, name)),
+		);
+		let out = self
+			.shell_with_timeout(&super::su(&script), PASTE_TIMEOUT)
+			.await?;
+		if out.success() {
+			Ok(())
+		} else {
+			Err(AdbError::Server(
+				t!(
+					"adb.command_failed",
+					command = "cp",
+					detail = [out.stderr.trim(), out.stdout.trim()].concat()
+				)
+				.into_owned(),
+			))
+		}
+	}
+
+	/// `command` as root, or as is inside `/sdcard`.
+	fn wrap(root: bool, command: String) -> String {
+		if root { super::su(&command) } else { command }
+	}
+
+	/// Root's view of `path` when running as root.
+	fn view(root: bool, path: &str) -> String {
+		if root {
+			super::root_path(path)
+		} else {
+			path.to_owned()
+		}
+	}
+
 	/// Root reads what adb's file transfer may not, one file at a time.
 	/// Returns the files it couldn't read either.
 	pub async fn pull_with_root(
@@ -178,20 +308,34 @@ impl Device {
 
 	pub async fn make_dir(&self, dir: &str, name: &str) -> Result<(), AdbError> {
 		let path = checked_target(dir, name)?;
-		self.shell_ok(&format!("mkdir {}", shell_words::quote(&path)))
-			.await
-			.map(drop)
+		let root = self.writes_as_root(&[dir]).await?;
+		let path = shell_words::quote(&Self::view(root, &path)).into_owned();
+		let command = if root {
+			// A new folder belongs to whoever owns the one it is in.
+			let dir = shell_words::quote(&Self::view(root, dir)).into_owned();
+			format!("mkdir {path} && chown \"$(stat -c %u:%g {dir})\" {path} && restorecon {path}")
+		} else {
+			format!("mkdir {path}")
+		};
+		self.shell_ok(&Self::wrap(root, command)).await.map(drop)
 	}
 
 	/// An existing `to` is never replaced.
 	pub async fn rename_in(&self, dir: &str, from: &str, to: &str) -> Result<(), AdbError> {
 		let source = checked_target(dir, from)?;
 		let target = checked_target(dir, to)?;
+		if !removable(&source) {
+			return Err(AdbError::Protocol(format!("refusing to rename {source}")));
+		}
+		let root = self.writes_as_root(&[dir]).await?;
 		let out = self
-			.shell(&format!(
-				"[ -e {target} ] && exit 3; mv {source} {target}",
-				source = shell_words::quote(&source),
-				target = shell_words::quote(&target),
+			.shell(&Self::wrap(
+				root,
+				format!(
+					"[ -e {target} ] && exit 3; mv {source} {target}",
+					source = shell_words::quote(&Self::view(root, &source)),
+					target = shell_words::quote(&Self::view(root, &target)),
+				),
 			))
 			.await?;
 		match out.exit_code {
@@ -219,12 +363,22 @@ impl Device {
 		copy: bool,
 	) -> Result<(), AdbError> {
 		let dir = dir.trim_end_matches('/');
+		let dir = if dir.is_empty() { "/" } else { dir };
+		let mut involved: Vec<&str> = paths.iter().map(String::as_str).collect();
+		involved.push(dir);
+		let root = self.writes_as_root(&involved).await?;
+		let at = |path: &str| shell_words::quote(&Self::view(root, path)).into_owned();
 		let mut checks = Vec::new();
 		let mut commands = Vec::new();
 		for path in paths {
 			let path = path.trim_end_matches('/');
 			let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
-			if !in_storage(path) || path == STORAGE_ROOT || !in_storage(dir) {
+			let source_ok = if copy {
+				valid_path(path) && path != STORAGE_ROOT
+			} else {
+				removable(path)
+			};
+			if !source_ok || !valid_path(dir) || !valid_name(name) {
 				return Err(AdbError::Protocol(format!("refusing to touch {path}")));
 			}
 			if dir == path || dir.starts_with(&format!("{path}/")) {
@@ -236,23 +390,32 @@ impl Device {
 			if !copy && parent == dir {
 				continue;
 			}
-			let target = shell_words::quote(&join(dir, name)).into_owned();
+			let target = at(&join(dir, name));
 			let quoted_name = shell_words::quote(name).into_owned();
 			checks.push(format!(
 				"[ -e {target} ] && {{ echo {quoted_name}; exit 3; }}"
 			));
-			let source = shell_words::quote(path);
+			let source = at(path);
 			commands.push(if copy {
 				format!("cp -R {source} {target}")
 			} else {
 				format!("mv {source} {target}")
 			});
+			// Root's copies would belong to root; they take the new folder's owner.
+			if root {
+				commands.push(format!(
+					"chown -R \"$(stat -c %u:%g {dir})\" {target} && restorecon -R {target}",
+					dir = at(dir)
+				));
+			}
 		}
 		if commands.is_empty() {
 			return Ok(());
 		}
 		let script = format!("{}; {}", checks.join("; "), commands.join(" && "));
-		let out = self.shell_with_timeout(&script, PASTE_TIMEOUT).await?;
+		let out = self
+			.shell_with_timeout(&Self::wrap(root, script), PASTE_TIMEOUT)
+			.await?;
 		match out.exit_code {
 			Some(0) => Ok(()),
 			Some(3) => Err(AdbError::Server(
@@ -270,21 +433,23 @@ impl Device {
 	}
 
 	pub async fn remove_paths(&self, paths: &[String]) -> Result<(), AdbError> {
-		if let Some(bad) = paths
-			.iter()
-			.find(|p| !in_storage(p) || p.trim_end_matches('/') == STORAGE_ROOT)
-		{
+		if let Some(bad) = paths.iter().find(|p| !removable(p)) {
 			return Err(AdbError::Protocol(format!("refusing to delete {bad}")));
 		}
-		let quoted: Vec<_> = paths.iter().map(|p| shell_words::quote(p)).collect();
-		self.shell_ok(&format!("rm -rf {}", quoted.join(" ")))
+		let involved: Vec<&str> = paths.iter().map(String::as_str).collect();
+		let root = self.writes_as_root(&involved).await?;
+		let quoted: Vec<_> = paths
+			.iter()
+			.map(|p| shell_words::quote(&Self::view(root, p)).into_owned())
+			.collect();
+		self.shell_ok(&Self::wrap(root, format!("rm -rf {}", quoted.join(" "))))
 			.await
 			.map(drop)
 	}
 }
 
 fn checked_target(dir: &str, name: &str) -> Result<String, AdbError> {
-	if !valid_name(name) || !in_storage(dir) {
+	if !valid_name(name) || !valid_path(dir) {
 		return Err(AdbError::Protocol(format!(
 			"refusing to touch {dir}/{name}"
 		)));
@@ -343,6 +508,19 @@ mod tests {
 		assert!(!in_storage("/sdcardx"));
 		assert!(!in_storage("/sdcard/../system"));
 		assert!(!in_storage("/data"));
+	}
+
+	#[test]
+	fn guarded_paths() {
+		assert!(removable("/sdcard/Oculus"));
+		assert!(removable("/data/data/com.a/files/x"));
+		assert!(removable("/data/system/users/0/package-restrictions.xml"));
+		assert!(!removable("/sdcard"));
+		assert!(!removable("/data"));
+		assert!(!removable("/data/system/"));
+		assert!(!removable("/data/data"));
+		assert!(!removable("/data/data/../x"));
+		assert!(!removable("relative/path"));
 	}
 
 	#[test]

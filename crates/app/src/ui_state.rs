@@ -67,6 +67,8 @@ pub struct HeadsetPrefs {
 	pub descending: bool,
 	pub show_system: bool,
 	pub show_disabled: bool,
+	/// The warning about changing files outside `/sdcard` was accepted.
+	pub outside_storage_ok: bool,
 }
 
 impl UiState {

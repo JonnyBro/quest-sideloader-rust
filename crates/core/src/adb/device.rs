@@ -549,7 +549,8 @@ impl Device {
 			self.getprop("ro.product.model"),
 			self.getprop("ro.build.version.release"),
 			self.shell_ok("dumpsys battery"),
-			self.shell_ok("df -k /sdcard"),
+			// Right after boot /sdcard isn't mounted yet; the rest is still worth showing.
+			self.shell("df -k /sdcard"),
 			self.third_party_packages(),
 		)?;
 		Ok(DeviceInfo {
@@ -557,7 +558,10 @@ impl Device {
 			model,
 			android_version,
 			battery: parse_battery(&battery),
-			storage: parse_df(&storage),
+			storage: storage
+				.success()
+				.then(|| parse_df(&storage.stdout))
+				.flatten(),
 			packages,
 		})
 	}

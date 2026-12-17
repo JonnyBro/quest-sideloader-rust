@@ -415,6 +415,10 @@ eng.tweak_set:
   en: "%{property} set to %{value}"
   ru: "%{property} теперь %{value}"
   uk: "%{property} тепер %{value}"
+eng.restart_to_apply:
+  en: "Restart the headset for this to take effect."
+  ru: "Перезапустите шлем, чтобы изменение вступило в силу."
+  uk: "Перезапустіть шолом, щоб зміна набула чинності."
 eng.app_blocked:
   en: "%{package} is disabled; it won't update anything until you enable it again"
   ru: "%{package} отключен и ничего не обновит, пока его не включить обратно"
