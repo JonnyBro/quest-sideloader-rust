@@ -116,7 +116,7 @@ pub struct Settings {
 	pub hidden_games: Vec<String>,
 	#[serde(skip_serializing_if = "ProxySettings::is_default")]
 	pub proxy: ProxySettings,
-	/// Use `su` on headsets rooted with Magisk.
+	/// Use `su` on rooted headsets.
 	#[serde(skip_serializing_if = "std::ops::Not::not")]
 	pub use_root: bool,
 }

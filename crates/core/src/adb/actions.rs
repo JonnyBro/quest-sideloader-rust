@@ -98,11 +98,9 @@ pub struct CpuCluster {
 	pub governor: String,
 }
 
-/// A root manager found on the headset, seen without asking `su`.
+/// The headset has `su`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RootInfo {
-	/// `None` when there is an `su` but no `magisk` binary.
-	pub magisk: Option<String>,
 	/// Root is on in the settings and `su` works on this headset.
 	pub granted: bool,
 }
@@ -698,10 +696,10 @@ impl Device {
 			self.shell(ROOT_PROBE),
 		);
 		let disabled = disabled.ok();
-		let root = root.ok().and_then(|r| parse_root(&r.stdout));
+		let root = root.is_ok_and(|r| r.success() && !r.stdout.trim().is_empty());
 		// Checked on every refresh: a refusal isn't cached, so this headset's
 		// current answer is what the files view goes by.
-		let granted = root.is_some() && self.has_root().await;
+		let granted = root && self.has_root().await;
 		let chips = self.shell(CHIPS).await.ok();
 		// Thermal zones are closed to shell.
 		let sensors = if granted {
@@ -757,7 +755,7 @@ impl Device {
 				.ok()
 				.map(|c| parse_controllers(&c.stdout))
 				.unwrap_or_default(),
-			root: root.map(|magisk| RootInfo { magisk, granted }),
+			root: root.then_some(RootInfo { granted }),
 			chips: Box::new(Chips {
 				sensors: sensors
 					.map(|s| parse_sensors(&s.stdout))
@@ -856,18 +854,8 @@ fn parse_apk_sizes(text: &str) -> Vec<(String, u64)> {
 		.collect()
 }
 
-/// `magisk -v` runs without root; `su` alone means some other root manager.
-const ROOT_PROBE: &str = "magisk -v 2>/dev/null || { command -v su >/dev/null && echo su; }";
-
-/// `27.0:MAGISK:R` -> `Some(Some("27.0"))`, `su` -> `Some(None)`.
-fn parse_root(text: &str) -> Option<Option<String>> {
-	let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
-	if line == "su" {
-		return Some(None);
-	}
-	let version = line.split(':').next().unwrap_or(line).trim();
-	Some((!version.is_empty()).then(|| version.to_owned()))
-}
+/// Finds `su` without running it.
+const ROOT_PROBE: &str = "command -v su";
 
 /// `releases-oculus-14.0-v209` -> `v209`.
 fn parse_horizon_version(branch: &str) -> Option<String> {
@@ -1198,9 +1186,6 @@ mod tests {
 		);
 		assert_eq!(parse_horizon_version("main"), None);
 		assert_eq!(parse_horizon_version("x-v"), None);
-		assert_eq!(parse_root("27.0:MAGISK:R\n"), Some(Some("27.0".to_owned())));
-		assert_eq!(parse_root("su\n"), Some(None));
-		assert_eq!(parse_root(""), None);
 		assert_eq!(
 			parse_wm_size("Physical size: 3664x1920\n").as_deref(),
 			Some("3664x1920")

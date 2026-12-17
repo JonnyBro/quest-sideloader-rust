@@ -155,7 +155,7 @@ fn relative_files(files: &[(String, u64)], remote_root: &str) -> Vec<(String, St
 
 /// How files only the app may read can be reached.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Access {
+pub(crate) enum Access {
 	None,
 	/// The app is debuggable.
 	RunAs,
@@ -165,7 +165,7 @@ enum Access {
 
 impl Access {
 	/// `command` run as the app or as root, or `None` without access.
-	fn wrap(self, package: &str, command: &str) -> Option<String> {
+	pub(crate) fn wrap(self, package: &str, command: &str) -> Option<String> {
 		match self {
 			Self::None => None,
 			Self::RunAs => Some(format!("run-as {} {command}", shell_words::quote(package))),

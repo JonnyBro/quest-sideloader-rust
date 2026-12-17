@@ -207,6 +207,26 @@ diag.saved:
   en: "Diagnostics saved"
   ru: "Диагностика сохранена"
   uk: "Діагностику збережено"
+edit.no_access:
+  en: "the app's own files need root, or a debuggable app"
+  ru: "к личным файлам приложения нужен root или debuggable-приложение"
+  uk: "до особистих файлів застосунку потрібен root або debuggable-застосунок"
+edit.binary:
+  en: "this isn't a text file, so it can't be edited here"
+  ru: "это не текстовый файл, здесь его не отредактировать"
+  uk: "це не текстовий файл, тут його не відредагувати"
+edit.not_written:
+  en: "the file on the headset didn't change"
+  ru: "файл на шлеме не изменился"
+  uk: "файл на шоломі не змінився"
+edit.backup_failed:
+  en: "didn't save the file, because the backup before it failed: %{error}"
+  ru: "файл не сохранен, потому что не удался бэкап перед ним: %{error}"
+  uk: "файл не збережено, бо не вдалася резервна копія перед ним: %{error}"
+edit.saved:
+  en: "File saved on the headset"
+  ru: "Файл сохранен на шлеме"
+  uk: "Файл збережено на шоломі"
 files.pull_title:
   en: "Download %{name}"
   ru: "Скачать %{name}"
@@ -524,9 +544,9 @@ err.ota_rejected:
   ru: "шлем отклонил обновление, причина на его экране (например, другая модель или более старая версия)"
   uk: "шолом відхилив оновлення, причина на його екрані (наприклад, інша модель або старіша версія)"
 err.root_needed:
-  en: "only root can look outside /sdcard: turn it on in Settings, Tools, and allow Shell in Magisk on the headset"
-  ru: "за пределами /sdcard смотреть может только root: включите его в Настройках, раздел Инструменты, и разрешите Shell в Magisk на шлеме"
-  uk: "за межами /sdcard дивитися може лише root: увімкніть його в Налаштуваннях, розділ Інструменти, і дозвольте Shell у Magisk на шоломі"
+  en: "only root can look outside /sdcard: turn it on in Settings, Tools"
+  ru: "за пределами /sdcard смотреть может только root: включите его в Настройках, раздел Инструменты"
+  uk: "за межами /sdcard дивитися може лише root: увімкніть його в Налаштуваннях, розділ Інструменти"
 dev.connect_failed:
   en: "connect %{address}: %{error}"
   ru: "подключение к %{address}: %{error}"

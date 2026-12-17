@@ -16,6 +16,7 @@ pub mod platform_tools;
 pub mod proxy;
 pub mod rclone_tool;
 pub mod rename;
+pub mod save_edit;
 pub mod saves;
 pub mod scrcpy;
 pub mod settings;

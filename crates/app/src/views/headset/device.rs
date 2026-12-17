@@ -211,10 +211,7 @@ impl HeadsetView {
 				system.push((t!("hs.security_patch").into(), p.clone(), true));
 			}
 			if let Some(r) = &d.root {
-				let mut text = match &r.magisk {
-					Some(v) => format!("Magisk {v}"),
-					None => t!("hs.root_su").into_owned(),
-				};
+				let mut text = t!("hs.root_su").into_owned();
 				if r.granted {
 					text.push_str(&format!(", {}", t!("hs.root_granted")));
 				}

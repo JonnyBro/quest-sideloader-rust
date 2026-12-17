@@ -153,6 +153,24 @@ pub enum Command {
 		serial: String,
 		enabled: bool,
 	},
+	/// Answered with [`Event::SaveFiles`].
+	ListSaveFiles {
+		serial: String,
+		package: String,
+	},
+	/// Answered with [`Event::SaveFileText`].
+	ReadSaveFile {
+		serial: String,
+		package: String,
+		path: String,
+	},
+	/// Backs the app up before its first edit this run, then writes `path`.
+	WriteSaveFile {
+		serial: String,
+		app: AppInfo,
+		path: String,
+		text: String,
+	},
 	/// Root only; lasts until the headset restarts.
 	SetOffline {
 		serial: String,
@@ -334,6 +352,21 @@ pub enum Event {
 		serial: String,
 		path: String,
 		result: std::result::Result<Vec<crate::adb::RemoteEntry>, String>,
+	},
+	SaveFiles {
+		serial: String,
+		package: String,
+		result: std::result::Result<Vec<crate::save_edit::SaveFile>, String>,
+	},
+	SaveFileText {
+		serial: String,
+		path: String,
+		result: std::result::Result<String, String>,
+	},
+	SaveFileWritten {
+		serial: String,
+		path: String,
+		ok: bool,
 	},
 	/// Ask again with [`Command::ListBackups`].
 	BackupsChanged,

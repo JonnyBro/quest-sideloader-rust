@@ -148,6 +148,8 @@ struct State {
 	labels: Arc<tokio::sync::Mutex<crate::app_label::LabelCache>>,
 	tool_installed: mpsc::UnboundedSender<Tool>,
 	shells: HashMap<u64, tokio::task::AbortHandle>,
+	/// `(serial, package)` backed up before their first edit this run.
+	edited: std::collections::HashSet<(String, String)>,
 }
 
 impl State {}

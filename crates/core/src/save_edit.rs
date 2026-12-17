@@ -1,0 +1,226 @@
+//! Editing a game's own text files on the headset: settings in
+//! `shared_prefs`, JSON and config files. Binary saves are left alone.
+
+use rust_i18n::t;
+
+use crate::adb::{AdbError, Device};
+use crate::saves::Access;
+
+/// Bigger files are rarely edited by hand and slow to show.
+const MAX_BYTES: u64 = 2 * 1024 * 1024;
+const TEXT_EXTENSIONS: &[&str] = &[
+	"xml",
+	"json",
+	"txt",
+	"ini",
+	"cfg",
+	"conf",
+	"config",
+	"yaml",
+	"yml",
+	"csv",
+	"properties",
+	"lua",
+	// Often JSON or text inside; binary ones are refused when opened.
+	"dat",
+	"sav",
+	"save",
+];
+/// Rebuilt by the app or the system, not worth editing.
+const SKIPPED: &[&str] = &[
+	"/cache/",
+	"/code_cache/",
+	"/app_webview/",
+	"/no_backup/",
+	"/il2cpp/",
+];
+const STAGED: &str = "/data/local/tmp/qsr-edit.txt";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveFile {
+	pub path: String,
+	pub size: u64,
+}
+
+impl SaveFile {
+	/// The part after the app's folder, for the list.
+	pub fn short(&self, package: &str) -> &str {
+		[
+			format!("/sdcard/Android/data/{package}/"),
+			format!("/data/data/{package}/"),
+		]
+		.iter()
+		.find_map(|root| self.path.strip_prefix(root.as_str()))
+		.unwrap_or(&self.path)
+	}
+
+	fn private(&self) -> bool {
+		self.path.starts_with("/data/data/")
+	}
+}
+
+/// Root, `run-as` for a debuggable app, or nothing.
+async fn private_access(device: &Device, package: &str) -> Access {
+	if device.has_root().await {
+		return Access::Root;
+	}
+	let probe = format!("run-as {} true", shell_words::quote(package));
+	match device.shell(&probe).await {
+		Ok(out) if out.success() => Access::RunAs,
+		_ => Access::None,
+	}
+}
+
+pub async fn list(device: &Device, package: &str) -> Result<Vec<SaveFile>, AdbError> {
+	let find = |dir: &str| {
+		format!(
+			"find {} -type f -size -{}k -exec stat -c '%s %n' {{}} + 2>/dev/null",
+			shell_words::quote(dir),
+			MAX_BYTES / 1024
+		)
+	};
+	let mut files = parse(
+		&device
+			.shell(&find(&format!("/sdcard/Android/data/{package}")))
+			.await?
+			.stdout,
+	);
+	if let Some(command) = private_access(device, package)
+		.await
+		.wrap(package, &find(&format!("/data/data/{package}")))
+	{
+		files.extend(parse(&device.shell(&command).await?.stdout));
+	}
+	files.sort_by(|a, b| (!a.private(), &a.path).cmp(&(!b.private(), &b.path)));
+	Ok(files)
+}
+
+fn parse(text: &str) -> Vec<SaveFile> {
+	text.lines()
+		.filter_map(|line| {
+			let (size, path) = line.split_once(' ')?;
+			let extension = path.rsplit_once('.')?.1.to_ascii_lowercase();
+			let wanted = TEXT_EXTENSIONS.contains(&extension.as_str())
+				&& !SKIPPED.iter().any(|s| path.contains(s));
+			let size = size.parse().ok()?;
+			wanted.then(|| SaveFile {
+				path: path.to_owned(),
+				size,
+			})
+		})
+		.collect()
+}
+
+fn checked(package: &str, path: &str) -> Result<(), AdbError> {
+	let inside = [
+		format!("/sdcard/Android/data/{package}/"),
+		format!("/data/data/{package}/"),
+	]
+	.iter()
+	.any(|root| path.starts_with(root.as_str()));
+	if !inside || path.split('/').any(|p| p == "..") {
+		return Err(AdbError::Protocol(format!("refusing to touch {path}")));
+	}
+	Ok(())
+}
+
+async fn read_raw(device: &Device, package: &str, path: &str) -> Result<String, AdbError> {
+	checked(package, path)?;
+	let cat = format!("cat {}", shell_words::quote(path));
+	let command = if path.starts_with("/data/data/") {
+		private_access(device, package)
+			.await
+			.wrap(package, &cat)
+			.ok_or_else(|| AdbError::Server(t!("edit.no_access").into_owned()))?
+	} else {
+		cat
+	};
+	let out = device.shell(&command).await?;
+	if !out.success() {
+		return Err(AdbError::Server(out.stderr.trim().to_owned()));
+	}
+	Ok(out.stdout)
+}
+
+pub async fn read(device: &Device, package: &str, path: &str) -> Result<String, AdbError> {
+	let text = read_raw(device, package, path).await?;
+	if text.contains('\0') {
+		return Err(AdbError::Server(t!("edit.binary").into_owned()));
+	}
+	Ok(text)
+}
+
+/// Stops the game first: it would write its own copy over ours when it quits.
+pub async fn write(device: &Device, package: &str, path: &str, text: &str) -> Result<(), AdbError> {
+	checked(package, path)?;
+	let _ = device.force_stop(package).await;
+	let local = std::env::temp_dir().join(format!("qsr-edit-{}.txt", std::process::id()));
+	tokio::fs::write(&local, text)
+		.await
+		.map_err(|source| AdbError::LocalIo {
+			path: local.clone(),
+			source,
+		})?;
+	let result = async {
+		if !path.starts_with("/data/data/") {
+			return device.push(&local, path, &|_| {}).await;
+		}
+		device.push(&local, STAGED, &|_| {}).await?;
+		let f = shell_words::quote(path);
+		let command = match private_access(device, package).await {
+			// `cat >` keeps the owner, mode and label; a file that refuses to be
+			// opened for writing is made again with them.
+			Access::Root => crate::adb::su(&format!(
+				"f={f}; o=$(stat -c %u:%g \"$f\") && m=$(stat -c %a \"$f\") && \
+				c=$(ls -Zd \"$f\" | cut -d ' ' -f 1) && \
+				{{ cat {STAGED} > \"$f\" || {{ rm -f \"$f\" && cp {STAGED} \"$f\"; }}; }} && \
+				chown \"$o\" \"$f\" && chmod \"$m\" \"$f\" && {{ chcon \"$c\" \"$f\" || restorecon \"$f\"; }}"
+			)),
+			Access::RunAs => format!(
+				"cat {STAGED} | run-as {} sh -c {}",
+				shell_words::quote(package),
+				shell_words::quote(&format!("cat > {f}"))
+			),
+			Access::None => return Err(AdbError::Server(t!("edit.no_access").into_owned())),
+		};
+		let out = device.shell(&command).await?;
+		if out.success() {
+			Ok(())
+		} else {
+			Err(AdbError::Server(
+				[out.stderr.trim(), out.stdout.trim()].concat(),
+			))
+		}
+	}
+	.await;
+	let _ = tokio::fs::remove_file(&local).await;
+	let _ = device.shell(&format!("rm -f {STAGED}")).await;
+	result?;
+	if read_raw(device, package, path).await? != text {
+		return Err(AdbError::Server(t!("edit.not_written").into_owned()));
+	}
+	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn lists_text_files_only() {
+		let text = "120 /data/data/com.a/shared_prefs/com.a.v2.playerprefs.xml\n\
+			10 /data/data/com.a/cache/x.json\n\
+			99 /sdcard/Android/data/com.a/files/il2cpp/x.dat\n\
+			5 /sdcard/Android/data/com.a/files/settings.json\n";
+		let files = parse(text);
+		assert_eq!(files.len(), 2);
+		assert_eq!(files[1].short("com.a"), "files/settings.json");
+		assert_eq!(
+			files[0].short("com.a"),
+			"shared_prefs/com.a.v2.playerprefs.xml"
+		);
+		assert!(checked("com.a", "/data/data/com.a/files/x.json").is_ok());
+		assert!(checked("com.a", "/data/data/com.b/files/x.json").is_err());
+		assert!(checked("com.a", "/data/data/com.a/../com.b/x").is_err());
+	}
+}

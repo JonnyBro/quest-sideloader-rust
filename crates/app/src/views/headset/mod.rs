@@ -1,6 +1,7 @@
 mod apps;
 mod backups;
 mod device;
+mod save_editor;
 
 use rust_i18n::t;
 use std::borrow::Cow;
@@ -129,6 +130,8 @@ pub struct HeadsetView {
 	leftovers: Option<Result<Vec<Leftover>, String>>,
 	searching_leftovers: bool,
 	files: Entity<FilesView>,
+	/// Shown in place of the app list while a game's files are being edited.
+	editor: Option<(Entity<save_editor::SaveEditor>, Subscription)>,
 	/// Root is on in the settings; the files view also needs it to work here.
 	root_allowed: bool,
 	_filter_changes: Subscription,
@@ -170,6 +173,7 @@ impl HeadsetView {
 			leftovers: None,
 			searching_leftovers: false,
 			files,
+			editor: None,
 			root_allowed: false,
 			_filter_changes: subscription,
 		}
@@ -211,6 +215,7 @@ impl HeadsetView {
 	}
 
 	pub fn clear(&mut self, cx: &mut Context<Self>) {
+		self.editor = None;
 		self.serial = None;
 		self.info = None;
 		self.details = None;
@@ -221,6 +226,7 @@ impl HeadsetView {
 
 	pub fn set_info(&mut self, serial: &str, info: Option<DeviceInfo>, cx: &mut Context<Self>) {
 		if self.serial.as_deref() != Some(serial) {
+			self.editor = None;
 			self.serial = Some(serial.to_owned());
 			self.details = None;
 			self.leftovers = None;
@@ -248,6 +254,65 @@ impl HeadsetView {
 				.device_details()
 				.and_then(|d| d.root.as_ref())
 				.is_some_and(|r| r.granted)
+	}
+
+	fn open_editor(&mut self, app: AppInfo, window: &mut Window, cx: &mut Context<Self>) {
+		let Some(serial) = self.serial.clone() else {
+			return;
+		};
+		let engine = self.engine.clone();
+		let editor = cx.new(|cx| save_editor::SaveEditor::new(engine, serial, app, window, cx));
+		let subscription = cx.subscribe(&editor, |this, _, event, cx| match event {
+			save_editor::SaveEditorEvent::Close => {
+				this.editor = None;
+				cx.notify();
+			}
+		});
+		self.editor = Some((editor, subscription));
+		self.section = Section::Apps;
+		cx.notify();
+	}
+
+	fn editor_for(&self, serial: &str) -> Option<&Entity<save_editor::SaveEditor>> {
+		self.editor
+			.as_ref()
+			.map(|(e, _)| e)
+			.filter(|_| self.serial.as_deref() == Some(serial))
+	}
+
+	pub fn set_save_files(
+		&mut self,
+		serial: &str,
+		package: &str,
+		result: Result<Vec<quest_sideloader_core::save_edit::SaveFile>, String>,
+		cx: &mut Context<Self>,
+	) {
+		if let Some(editor) = self.editor_for(serial).cloned() {
+			editor.update(cx, |e, cx| {
+				if e.package() == package {
+					e.set_files(result, cx);
+				}
+			});
+		}
+	}
+
+	pub fn set_save_text(
+		&mut self,
+		serial: &str,
+		path: &str,
+		result: Result<String, String>,
+		window: &mut Window,
+		cx: &mut Context<Self>,
+	) {
+		if let Some(editor) = self.editor_for(serial).cloned() {
+			editor.update(cx, |e, cx| e.set_text(path, result, window, cx));
+		}
+	}
+
+	pub fn save_written(&mut self, serial: &str, path: &str, ok: bool, cx: &mut Context<Self>) {
+		if let Some(editor) = self.editor_for(serial).cloned() {
+			editor.update(cx, |e, cx| e.written(path, ok, cx));
+		}
 	}
 
 	pub fn set_listing(
@@ -577,6 +642,11 @@ impl Render for HeadsetView {
 			return centered(t!("hs.loading").into_owned(), cx);
 		}
 		let body = match self.section {
+			Section::Apps if self.editor.is_some() => self
+				.editor
+				.as_ref()
+				.map(|(e, _)| e.clone().into_any_element())
+				.unwrap_or_else(|| div().into_any_element()),
 			Section::Apps => {
 				// The badge stays longest, the package goes first.
 				let fit = fit_columns(

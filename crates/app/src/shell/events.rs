@@ -138,6 +138,27 @@ impl Shell {
 				self.headset
 					.update(cx, |h, cx| h.set_listing(&serial, &path, result, cx));
 			}
+			Event::SaveFiles {
+				serial,
+				package,
+				result,
+			} => {
+				self.headset
+					.update(cx, |h, cx| h.set_save_files(&serial, &package, result, cx));
+			}
+			Event::SaveFileText {
+				serial,
+				path,
+				result,
+			} => {
+				self.headset.update(cx, |h, cx| {
+					h.set_save_text(&serial, &path, result, window, cx)
+				});
+			}
+			Event::SaveFileWritten { serial, path, ok } => {
+				self.headset
+					.update(cx, |h, cx| h.save_written(&serial, &path, ok, cx));
+			}
 			Event::Leftovers { serial, result } => {
 				// Removing folders frees space; the status bar and Device page show it.
 				self.engine.send(Command::RefreshDevice(serial.clone()));
