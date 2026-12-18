@@ -522,10 +522,8 @@ impl FilesView {
 			.flatten();
 		let has_selection = !self.selected.is_empty();
 		let writable = self.writable();
-		h_flex()
+		let navigation = h_flex()
 			.gap_2()
-			.px_5()
-			.py_3()
 			.child(
 				Button::new("up")
 					.icon(Icon::new(IconName::ArrowUp))
@@ -551,7 +549,10 @@ impl FilesView {
 						this.open(path, cx);
 					})),
 			)
-			.child(self.breadcrumbs(cx))
+			.child(self.breadcrumbs(cx));
+		let selection = h_flex()
+			.gap_2()
+			.flex_wrap()
 			.child(
 				Button::new("copy")
 					.icon(Icon::new(IconName::Copy))
@@ -638,7 +639,10 @@ impl FilesView {
 						let paths = this.selected_paths();
 						this.pull(paths, cx);
 					})),
-			)
+			);
+		let create = h_flex()
+			.gap_2()
+			.flex_wrap()
 			.child(
 				Button::new("new-folder")
 					.icon(Icon::new(IconName::FolderOpen))
@@ -669,7 +673,15 @@ impl FilesView {
 					.on_click(
 						cx.listener(|this, _, window, cx| this.pick_and_push(false, window, cx)),
 					),
-			)
+			);
+		v_flex().gap_2().px_5().py_3().child(navigation).child(
+			h_flex()
+				.gap_2()
+				.flex_wrap()
+				.justify_between()
+				.child(selection)
+				.child(create),
+		)
 	}
 
 	fn header_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
