@@ -511,6 +511,14 @@ eng.offline_off:
   en: "%{package} has internet again"
   ru: "У %{package} снова есть интернет"
   uk: "У %{package} знову є інтернет"
+eng.offline_on_many:
+  en: "%{n} apps have no internet now: %{apps}. After a restart the rules come back once the headset connects here"
+  ru: "Интернет отключён, приложений: %{n} (%{apps}). После перезагрузки правила вернутся, когда шлем подключится к приложению"
+  uk: "Інтернет вимкнено, застосунків: %{n} (%{apps}). Після перезавантаження правила повернуться, коли шолом підключиться до застосунку"
+eng.offline_off_many:
+  en: "%{n} apps have internet again: %{apps}"
+  ru: "Интернет снова включён, приложений: %{n} (%{apps})"
+  uk: "Інтернет знову ввімкнено, застосунків: %{n} (%{apps})"
 eng.offline_failed:
   en: "couldn't change internet access of %{package}: %{error}"
   ru: "не удалось изменить доступ %{package} к интернету: %{error}"

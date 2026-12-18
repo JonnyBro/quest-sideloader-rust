@@ -184,10 +184,11 @@ pub enum Command {
 		path: String,
 		text: String,
 	},
-	/// Root only; put back on connect after the headset restarts.
+	/// Root only; put back on connect after the headset restarts. The apps go
+	/// one at a time, since they share one firewall chain.
 	SetOffline {
 		serial: String,
-		package: String,
+		packages: Vec<String>,
 		offline: bool,
 	},
 	RefreshDevice(String),

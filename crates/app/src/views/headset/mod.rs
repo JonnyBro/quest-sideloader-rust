@@ -117,6 +117,8 @@ pub struct HeadsetView {
 	descending: bool,
 	show_system: bool,
 	show_disabled: bool,
+	/// Packages ticked in the app list, for the batch actions.
+	selected_apps: HashSet<String>,
 	rows: Vec<Row>,
 	hidden: usize,
 	hidden_disabled: usize,
@@ -163,6 +165,7 @@ impl HeadsetView {
 			descending: false,
 			show_system: false,
 			show_disabled: false,
+			selected_apps: HashSet::new(),
 			rows: Vec::new(),
 			hidden: 0,
 			hidden_disabled: 0,
@@ -216,6 +219,7 @@ impl HeadsetView {
 
 	pub fn clear(&mut self, cx: &mut Context<Self>) {
 		self.editor = None;
+		self.selected_apps.clear();
 		self.serial = None;
 		self.info = None;
 		self.details = None;
@@ -227,6 +231,7 @@ impl HeadsetView {
 	pub fn set_info(&mut self, serial: &str, info: Option<DeviceInfo>, cx: &mut Context<Self>) {
 		if self.serial.as_deref() != Some(serial) {
 			self.editor = None;
+			self.selected_apps.clear();
 			self.serial = Some(serial.to_owned());
 			self.details = None;
 			self.leftovers = None;

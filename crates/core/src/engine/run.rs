@@ -665,27 +665,41 @@ pub(super) async fn run(
 			}
 			Command::SetOffline {
 				serial,
-				package,
+				packages,
 				offline,
 			} => {
 				let (device, sink) = (state.adb.device(serial), state.sink.clone());
 				let store = state.offline.clone();
 				tokio::spawn(async move {
-					match device.set_offline(&package, offline).await {
-						Ok(()) => {
-							offline::remember(&device, &store, &package, offline).await;
-							sink.emit(Event::Notice(
-								if offline {
-									t!("eng.offline_on", package = package)
-								} else {
-									t!("eng.offline_off", package = package)
-								}
-								.into_owned(),
-							));
+					let mut done = Vec::new();
+					for package in packages {
+						match device.set_offline(&package, offline).await {
+							Ok(()) => {
+								offline::remember(&device, &store, &package, offline).await;
+								done.push(package);
+							}
+							Err(e) => sink.emit(Event::Error(
+								t!("eng.offline_failed", package = package, error = e).into_owned(),
+							)),
 						}
-						Err(e) => sink.emit(Event::Error(
-							t!("eng.offline_failed", package = package, error = e).into_owned(),
+					}
+					let note = match (done.as_slice(), offline) {
+						([], _) => None,
+						([package], true) => Some(t!("eng.offline_on", package = package)),
+						([package], false) => Some(t!("eng.offline_off", package = package)),
+						(_, true) => Some(t!(
+							"eng.offline_on_many",
+							n = done.len(),
+							apps = done.join(", ")
 						)),
+						(_, false) => Some(t!(
+							"eng.offline_off_many",
+							n = done.len(),
+							apps = done.join(", ")
+						)),
+					};
+					if let Some(note) = note {
+						sink.emit(Event::Notice(note.into_owned()));
 					}
 					devices::spawn_fetch_info(device, sink);
 				});
