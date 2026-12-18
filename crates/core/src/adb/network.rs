@@ -114,4 +114,33 @@ mod tests {
 			-A qsr_offline -m owner --uid-owner 10200 -j REJECT\n";
 		assert_eq!(parse_rules(text), [10123, 10200]);
 	}
+
+	#[tokio::test]
+	async fn restores_only_missing_rules() {
+		let fake = super::super::testing::FakeAdb::start().await;
+		let device =
+			super::super::AdbServer::with_port(Some("/no/adb".into()), fake.port).device("SER1");
+		{
+			let mut rec = fake.recorded.lock().unwrap();
+			rec.answer(
+				"pm list packages -U",
+				"package:com.a uid:10100\npackage:com.b uid:10101\n",
+			);
+			let rule = |uid: u32| format!("-A {CHAIN} -m owner --uid-owner {uid} -j REJECT\n");
+			rec.answer("iptables -S", &rule(10100));
+			rec.answer("iptables -S", &(rule(10100) + &rule(10101)));
+		}
+		let wanted = ["com.a", "com.b", "com.gone"].map(String::from);
+		let (restored, gone) = device.restore_offline(&wanted).await.unwrap();
+		assert_eq!(restored, ["com.b"]);
+		assert_eq!(gone, ["com.gone"]);
+		let rec = fake.recorded.lock().unwrap();
+		let added: Vec<_> = rec
+			.shell
+			.iter()
+			.filter(|c| c.contains(&format!(" -A {CHAIN}")))
+			.collect();
+		assert_eq!(added.len(), 1);
+		assert!(added[0].contains("--uid-owner 10101"));
+	}
 }

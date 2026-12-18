@@ -81,6 +81,27 @@ pub struct Recorded {
 	pub run_as_refused: bool,
 	/// Third-party packages and their version codes, for `pm list packages`.
 	pub installed: Vec<(String, u64)>,
+	/// `(part of the command, stdout)`, checked before anything else. A part
+	/// listed again answers in turn: the earlier answer goes once used.
+	pub answers: Vec<(String, String)>,
+}
+
+impl Recorded {
+	/// See [`Recorded::answers`].
+	pub fn answer(&mut self, needle: &str, stdout: &str) {
+		self.answers.push((needle.to_owned(), stdout.to_owned()));
+	}
+
+	fn take_answer(&mut self, command: &str) -> Option<String> {
+		let ix = self.answers.iter().position(|(n, _)| command.contains(n))?;
+		let needle = &self.answers[ix].0;
+		let again = self.answers[ix + 1..].iter().any(|(n, _)| n == needle);
+		Some(if again {
+			self.answers.remove(ix).1
+		} else {
+			self.answers[ix].1.clone()
+		})
+	}
 }
 
 /// A fake adb server with one online device `SER1`: answers version and
@@ -177,6 +198,14 @@ async fn try_serve(s: &mut TcpStream, rec: &Shared) -> std::io::Result<()> {
 				s.write_all(reply.as_bytes()).await?;
 			} else if let Some(command) = service.strip_prefix("shell,v2,raw:") {
 				rec.lock().unwrap().shell.push(command.to_owned());
+				let answer = rec.lock().unwrap().take_answer(command);
+				if let Some(stdout) = answer {
+					if !stdout.is_empty() {
+						s.write_all(&packet(1, stdout.as_bytes())).await?;
+					}
+					s.write_all(&packet(3, &[0])).await?;
+					return Ok(());
+				}
 				// `Device::push` into Android/data or obb ends with `mv TMP DEST`.
 				if command.starts_with("mkdir -p ") {
 					apply_move(command, &mut rec.lock().unwrap().pushed);

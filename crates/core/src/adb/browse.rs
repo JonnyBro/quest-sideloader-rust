@@ -74,6 +74,13 @@ pub fn gzipped(path: &str) -> bool {
 }
 
 /// The device command that prints `path` as text.
+/// A local file of its own for each write: two editors may save at once.
+pub(crate) fn temp_text_file(prefix: &str) -> std::path::PathBuf {
+	static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+	let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+	std::env::temp_dir().join(format!("{prefix}-{}-{n}.txt", std::process::id()))
+}
+
 pub(crate) fn cat_text(path: &str) -> String {
 	let q = shell_words::quote(path);
 	if gzipped(path) {
@@ -263,7 +270,7 @@ impl Device {
 		if !removable(path) {
 			return Err(AdbError::Protocol(format!("refusing to write {path}")));
 		}
-		let local = std::env::temp_dir().join(format!("qsr-text-{}.txt", std::process::id()));
+		let local = temp_text_file("qsr-text");
 		let bytes = file_bytes(path, text).map_err(|source| AdbError::LocalIo {
 			path: local.clone(),
 			source,
@@ -652,5 +659,42 @@ mod tests {
 		assert!(!valid_name(""));
 		assert!(!valid_name(".."));
 		assert!(!valid_name("a/b"));
+	}
+
+	#[tokio::test]
+	async fn writes_text_into_the_file_itself() {
+		let fake = super::super::testing::FakeAdb::start().await;
+		let device =
+			super::super::AdbServer::with_port(Some("/no/adb".into()), fake.port).device("SER1");
+		let path = "/sdcard/Android/data/com.a/files/s.json";
+		fake.recorded
+			.lock()
+			.unwrap()
+			.answer("stat -L -c %s", "{\"a\":2}");
+		device.write_text(path, "{\"a\":2}").await.unwrap();
+		let rec = fake.recorded.lock().unwrap();
+		assert_eq!(
+			rec.pushed,
+			[(
+				"/data/local/tmp/qsr-overwrite".to_owned(),
+				b"{\"a\":2}".to_vec()
+			)]
+		);
+		assert!(rec.shell.contains(&format!(
+			"[ -f {path} ] && cat /data/local/tmp/qsr-overwrite > {path}"
+		)));
+		assert!(!rec.shell.iter().any(|c| c.starts_with("su ")));
+	}
+
+	#[tokio::test]
+	async fn notices_a_write_that_didnt_take() {
+		let fake = super::super::testing::FakeAdb::start().await;
+		let device =
+			super::super::AdbServer::with_port(Some("/no/adb".into()), fake.port).device("SER1");
+		fake.recorded.lock().unwrap().answer("stat -L -c %s", "old");
+		let result = device
+			.write_text("/sdcard/Android/data/com.a/files/s.txt", "new")
+			.await;
+		assert!(result.is_err());
 	}
 }
