@@ -643,6 +643,18 @@ hs.restore_hint:
   en: "Copies these saves to the headset, over what's there"
   ru: "Копирует эти сохранения на шлем поверх текущих"
   uk: "Копіює ці збереження на шолом поверх поточних"
+hs.uninstall_many_title:
+  en: "Uninstall %{n} apps?"
+  ru: "Удалить приложения (%{n})?"
+  uk: "Видалити застосунки (%{n})?"
+hs.selected:
+  en: "Selected: %{n}"
+  ru: "Выбрано: %{n}"
+  uk: "Вибрано: %{n}"
+hs.clear_selection:
+  en: "Clear selection"
+  ru: "Снять выбор"
+  uk: "Зняти вибір"
 hs.uninstall_title:
   en: "Uninstall %{name}?"
   ru: "Удалить %{name}?"

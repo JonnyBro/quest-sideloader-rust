@@ -94,7 +94,27 @@ impl HeadsetView {
 				.child(div().min_w_0().truncate().child(label))
 				.children(arrow)
 		};
+		let all = !self.rows.is_empty()
+			&& self
+				.rows
+				.iter()
+				.all(|r| self.selected_apps.contains(&r.app.package));
 		column_header(cx)
+			.child(
+				Checkbox::new("select-all-apps")
+					.checked(all)
+					.on_click(cx.listener(|this, checked: &bool, _, cx| {
+						let packages = this.rows.iter().map(|r| r.app.package.clone());
+						if *checked {
+							this.selected_apps.extend(packages);
+						} else {
+							for package in packages {
+								this.selected_apps.remove(&package);
+							}
+						}
+						cx.notify();
+					})),
+			)
 			.child(div().w(px(COVER.0)).flex_shrink_0())
 			.child(
 				column(Sort::Name, t!("hs.col_name").into(), false)
@@ -201,7 +221,21 @@ impl HeadsetView {
 				let has_name = row.app.name != row.app.package;
 
 				let c = self.app_cols;
+				let package = row.app.package.clone();
 				table_row(("app-row", ix), ROW_HEIGHT, &theme)
+					.child(
+						Checkbox::new(("app-check", ix))
+							.checked(self.selected_apps.contains(&package))
+							.on_click(cx.listener(move |this, checked: &bool, _, cx| {
+								if *checked {
+									this.selected_apps.insert(package.clone());
+								} else {
+									this.selected_apps.remove(&package);
+								}
+								cx.stop_propagation();
+								cx.notify();
+							})),
+					)
 					.child(cover)
 					// Beside the name, so the version badge on the right still shows.
 					.child(
@@ -303,6 +337,95 @@ impl HeadsetView {
 			})
 	}
 
+	/// Ticked apps the list shows; the filter hides the rest from the actions too.
+	fn selected_rows(&self) -> Vec<AppInfo> {
+		self.rows
+			.iter()
+			.filter(|r| self.selected_apps.contains(&r.app.package))
+			.map(|r| r.app.clone())
+			.collect()
+	}
+
+	fn batch_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+		let apps = self.selected_rows();
+		if apps.is_empty() {
+			return None;
+		}
+		let theme = cx.theme().clone();
+		let serial = self.serial.clone()?;
+		let packages: Vec<String> = apps.iter().map(|a| a.package.clone()).collect();
+		let internet = |id: &'static str, label: Cow<'static, str>, offline: bool| {
+			let (engine, serial, packages) =
+				(self.engine.clone(), serial.clone(), packages.clone());
+			Button::new(id)
+				.label(label)
+				.outline()
+				.small()
+				.on_click(move |_, _, _| {
+					engine.send(Command::SetOffline {
+						serial: serial.clone(),
+						packages: packages.clone(),
+						offline,
+					});
+				})
+		};
+		let back_up = {
+			let (engine, serial, apps) = (self.engine.clone(), serial.clone(), apps.clone());
+			Button::new("batch-back-up")
+				.label(t!("hs.back_up"))
+				.outline()
+				.small()
+				.on_click(move |_, _, _| {
+					engine.send(Command::BackUpAll {
+						serial: serial.clone(),
+						apps: apps.clone(),
+					});
+				})
+		};
+		let uninstall = {
+			let (engine, serial, apps) = (self.engine.clone(), serial.clone(), apps.clone());
+			Button::new("batch-uninstall")
+				.label(t!("hs.uninstall"))
+				.danger()
+				.small()
+				.on_click(move |_, window, cx| {
+					open_uninstall(engine.clone(), serial.clone(), apps.clone(), window, cx);
+				})
+		};
+		Some(
+			h_flex()
+				.gap_2()
+				.flex_wrap()
+				.px_5()
+				.pb_3()
+				.child(
+					div()
+						.pr_2()
+						.text_sm()
+						.text_color(theme.muted_foreground)
+						.child(t!("hs.selected", n = apps.len()).into_owned()),
+				)
+				.child(back_up)
+				.when(self.root_works(), |d| {
+					d.child(internet("batch-offline", t!("hs.internet_off"), true))
+						.child(internet("batch-online", t!("hs.internet_on"), false))
+				})
+				.child(uninstall)
+				.child(
+					Button::new("batch-clear")
+						.icon(Icon::new(IconName::Close))
+						.ghost()
+						.small()
+						.tooltip(t!("hs.clear_selection"))
+						.on_click(cx.listener(|this, _, _, cx| {
+							this.selected_apps.clear();
+							cx.notify();
+						})),
+				)
+				.into_any_element(),
+		)
+	}
+
 	pub(super) fn apps_section(&mut self, cx: &mut Context<Self>) -> AnyElement {
 		self.rebuild_rows(cx);
 		let body = if self.rows.is_empty() {
@@ -321,6 +444,7 @@ impl HeadsetView {
 		v_flex()
 			.size_full()
 			.child(self.apps_toolbar(cx))
+			.children(self.batch_bar(cx))
 			.child(self.apps_header_row(cx))
 			.child(body)
 			.into_any_element()
@@ -392,7 +516,7 @@ pub(super) fn app_menu_items(
 		.when_some(offline, |menu, offline| {
 			let command = Command::SetOffline {
 				serial: serial.to_owned(),
-				package: app.package.clone(),
+				packages: vec![app.package.clone()],
 				offline: !offline,
 			};
 			let label = if offline {
@@ -419,7 +543,7 @@ pub(super) fn app_menu_items(
 				open_uninstall(
 					uninstall_engine.clone(),
 					uninstall_serial.clone(),
-					uninstall_app.clone(),
+					vec![uninstall_app.clone()],
 					window,
 					cx,
 				)
@@ -443,10 +567,22 @@ pub(super) fn initial(name: &str) -> String {
 pub(super) fn open_uninstall(
 	engine: Rc<Engine>,
 	serial: String,
-	app: AppInfo,
+	apps: Vec<AppInfo>,
 	window: &mut Window,
 	cx: &mut App,
 ) {
+	let title = match apps.as_slice() {
+		[app] => t!("hs.uninstall_title", name = app.name),
+		_ => t!("hs.uninstall_many_title", n = apps.len()),
+	}
+	.into_owned();
+	let muted = cx.theme().muted_foreground;
+	let names = (apps.len() > 1).then(|| {
+		apps.iter()
+			.map(|a| a.name.as_str())
+			.collect::<Vec<_>>()
+			.join(", ")
+	});
 	let back_up = Rc::new(Cell::new(true));
 	let remove_obb = Rc::new(Cell::new(true));
 	window.open_dialog(cx, move |dialog, _, _| {
@@ -461,24 +597,29 @@ pub(super) fn open_uninstall(
 				})
 		};
 		let uninstall = {
-			let (engine, serial, app) = (engine.clone(), serial.clone(), app.clone());
+			let (engine, serial, apps) = (engine.clone(), serial.clone(), apps.clone());
 			let (back_up, remove_obb) = (back_up.clone(), remove_obb.clone());
 			move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-				engine.send(Command::Uninstall {
-					serial: serial.clone(),
-					app: app.clone(),
-					back_up: back_up.get(),
-					remove_obb: remove_obb.get(),
-				});
+				for app in &apps {
+					engine.send(Command::Uninstall {
+						serial: serial.clone(),
+						app: app.clone(),
+						back_up: back_up.get(),
+						remove_obb: remove_obb.get(),
+					});
+				}
 				window.close_dialog(cx);
 			}
 		};
 		dialog
-			.title(t!("hs.uninstall_title", name = app.name).into_owned())
+			.title(title.clone())
 			.w(px(460.))
 			.child(
 				v_flex()
 					.gap_3()
+					.when_some(names.clone(), |d, names| {
+						d.child(div().text_sm().text_color(muted).child(names))
+					})
 					.child(toggle("back-up", t!("hs.backup_first").into(), &back_up))
 					.child(toggle(
 						"remove-obb",
