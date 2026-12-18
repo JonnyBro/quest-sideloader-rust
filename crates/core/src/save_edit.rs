@@ -247,7 +247,7 @@ pub async fn read(device: &Device, package: &str, path: &str) -> Result<String, 
 pub async fn write(device: &Device, package: &str, path: &str, text: &str) -> Result<(), AdbError> {
 	checked(package, path)?;
 	let _ = device.force_stop(package).await;
-	let local = std::env::temp_dir().join(format!("qsr-edit-{}.txt", std::process::id()));
+	let local = crate::adb::browse::temp_text_file("qsr-edit");
 	let bytes = crate::adb::browse::file_bytes(path, text).map_err(|source| AdbError::LocalIo {
 		path: local.clone(),
 		source,
@@ -333,5 +333,51 @@ mod tests {
 		assert_eq!(owner("/data/data/com.a/shared_prefs/p.xml"), Some("com.a"));
 		assert_eq!(owner("/sdcard/Download/x.json"), None);
 		assert_eq!(owner("/data/data/com.a"), None);
+	}
+
+	#[tokio::test]
+	async fn stops_the_game_and_writes_in_place() {
+		let fake = crate::adb::testing::FakeAdb::start().await;
+		let device =
+			crate::adb::AdbServer::with_port(Some("/no/adb".into()), fake.port).device("SER1");
+		let path = "/sdcard/Android/data/com.a/files/settings.json";
+		fake.recorded
+			.lock()
+			.unwrap()
+			.answer(&format!("cat {path}"), "{}");
+		write(&device, "com.a", path, "{}").await.unwrap();
+		{
+			let rec = fake.recorded.lock().unwrap();
+			assert_eq!(rec.shell[0], "am force-stop com.a");
+			assert!(rec.shell.iter().any(|c| c.ends_with(&format!("> {path}"))));
+		}
+		assert!(
+			write(&device, "com.a", "/sdcard/Android/data/com.b/x.json", "")
+				.await
+				.is_err()
+		);
+	}
+
+	#[tokio::test]
+	async fn keeps_the_first_original_until_it_is_back() {
+		let fake = crate::adb::testing::FakeAdb::start().await;
+		let device =
+			crate::adb::AdbServer::with_port(Some("/no/adb".into()), fake.port).device("SER1");
+		fake.recorded
+			.lock()
+			.unwrap()
+			.answer("getprop ro.serialno", "HW1\n");
+		let dir = tempfile::tempdir().unwrap();
+		let originals = Originals::new(dir.path().to_path_buf());
+		let path = "/sdcard/a.json";
+		assert_eq!(originals.get(&device, path).await, None);
+		originals.keep(&device, path, "first").await;
+		originals.keep(&device, path, "second").await;
+		assert_eq!(originals.get(&device, path).await.as_deref(), Some("first"));
+		assert!(dir.path().join("HW1").is_dir());
+		originals.written(&device, path, "edited").await;
+		assert!(originals.get(&device, path).await.is_some());
+		originals.written(&device, path, "first").await;
+		assert_eq!(originals.get(&device, path).await, None);
 	}
 }

@@ -1346,4 +1346,29 @@ mod tests {
 		);
 		assert_eq!(parse_inet("Device \"wlan0\" does not exist."), None);
 	}
+
+	#[tokio::test]
+	async fn clears_caches_and_counts_the_space() {
+		let fake = super::super::testing::FakeAdb::start().await;
+		let device =
+			super::super::AdbServer::with_port(Some("/no/adb".into()), fake.port).device("SER1");
+		{
+			let mut rec = fake.recorded.lock().unwrap();
+			let df = |free: u32| {
+				format!(
+					"Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/block/dm-5 1000000 500000 {free} 50% /data\n"
+				)
+			};
+			rec.answer("df -k /data", &df(1000));
+			rec.answer("df -k /data", &df(3000));
+		}
+		assert_eq!(device.clear_caches().await.unwrap(), 2000 * 1024);
+		let rec = fake.recorded.lock().unwrap();
+		assert!(rec.shell.iter().any(|c| c.starts_with("pm trim-caches ")));
+		assert!(rec.shell.contains(
+			&"find /sdcard/Android/data/*/cache -mindepth 1 -delete 2>/dev/null".to_owned()
+		));
+		// Root is off in tests, so the private caches are the system's job.
+		assert!(!rec.shell.iter().any(|c| c.contains("/data/data/")));
+	}
 }

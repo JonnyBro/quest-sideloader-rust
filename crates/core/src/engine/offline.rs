@@ -140,3 +140,54 @@ async fn restore_on(
 		)),
 	}
 }
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn sink() -> (EventSink, std::sync::mpsc::Receiver<Event>) {
+		let (tx, rx) = std::sync::mpsc::channel();
+		(
+			EventSink {
+				tx,
+				notify: Arc::new(|| {}),
+			},
+			rx,
+		)
+	}
+
+	#[tokio::test]
+	async fn remembers_apps_and_warns_once_without_root() {
+		let fake = crate::adb::testing::FakeAdb::start().await;
+		let device =
+			crate::adb::AdbServer::with_port(Some("/no/adb".into()), fake.port).device("SER1");
+		fake.recorded
+			.lock()
+			.unwrap()
+			.answer("getprop ro.serialno", "HW1\n");
+		let dir = tempfile::tempdir().unwrap();
+		let file = dir.path().join("offline-apps.json");
+		let store = OfflineApps::load(file.clone());
+		remember(&device, &store, "com.a", true).await;
+		remember(&device, &store, "com.b", true).await;
+		remember(&device, &store, "com.b", false).await;
+		let again = OfflineApps::load(file);
+		assert_eq!(
+			lock(&again)
+				.by_headset
+				.get("HW1")
+				.map(|p| p.iter().cloned().collect::<Vec<_>>()),
+			Some(vec!["com.a".to_owned()])
+		);
+		// Root is off in tests: the rules can't be put back, only reported.
+		let (sink, events) = sink();
+		restore(&device, &again, &sink).await;
+		restore(&device, &again, &sink).await;
+		let notices = events
+			.try_iter()
+			.filter(|e| matches!(e, Event::Notice(_)))
+			.count();
+		assert_eq!(notices, 1);
+		assert!(lock(&again).restoring.is_empty());
+	}
+}

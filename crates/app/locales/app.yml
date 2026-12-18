@@ -2556,17 +2556,17 @@ hs.root_su:
   ru: "найден su"
   uk: "знайдено su"
 hs.root_granted:
-  en: "access allowed"
-  ru: "доступ разрешён"
-  uk: "доступ дозволено"
+  en: "root works"
+  ru: "root работает"
+  uk: "root працює"
 hs.root_denied:
-  en: "access not granted"
-  ru: "доступ не выдан"
-  uk: "доступ не надано"
+  en: "but it doesn't answer as root"
+  ru: "но он не отвечает как root"
+  uk: "але він не відповідає як root"
 hs.root_off:
-  en: "off in the settings"
-  ru: "выключен в настройках"
-  uk: "вимкнено в налаштуваннях"
+  en: "but root is off in this app's settings"
+  ru: "но root выключен в настройках приложения"
+  uk: "але root вимкнено в налаштуваннях застосунку"
 hs.clear_caches:
   en: "Clear app caches"
   ru: "Очистить кэш приложений"
