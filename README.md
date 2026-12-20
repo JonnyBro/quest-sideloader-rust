@@ -1,36 +1,34 @@
+<!-- markdownlint-disable MD033 -->
+
 # Quest Sideloader
 
 [![CI](https://github.com/JonnyBro/quest-sideloader-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/JonnyBro/quest-sideloader-rust/actions/workflows/ci.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/JonnyBro/quest-sideloader-rust)](https://github.com/JonnyBro/quest-sideloader-rust/releases/latest)
 
-Desktop sideloader for Meta Quest headsets, written in Rust with
-[gpui](https://gpui.rs) and [GPUI Kit](https://gpui-kit.com). The interface is
-in English, Russian and Ukrainian.
+Install and manage games and apps on your Meta Quest from a PC. Works on Linux
+and Windows. Available in English, Russian and Ukrainian.
+
+Written in Rust with [gpui](https://gpui.rs) and
+[GPUI Kit](https://gpui-kit.com).
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/headset-light.png"><img src="docs/screenshots/headset-dark.png" alt="Installed apps on the headset"></picture>
 
-## Features
+## What it can do
 
-- Headset: installed apps with size, version and catalog updates; start,
-  stop, back up or uninstall them. The Device page shows Horizon OS version,
-  battery, temperatures, Wi-Fi and controller charge. Tools has wireless ADB,
-  file transfer (MTP), screenshots, reboot and refresh rate/CPU/GPU levels. Save
-  backups can be restored into the same app or into a renamed copy.
-- Catalog: games from your mirrors as a list or a cover grid, with search,
-  sorting, installed versions and available updates.
-- Downloads: the task queue and the releases already on disk.
-- Rename: a second copy of a game under another package name, installable
-  beside the original. It needs no Java, since only the manifest, a few
-  resource strings and the signature change.
-- Devices, Inspector and Console: every device adb sees, what is inside an APK,
-  and `adb shell` with live output.
-
-Files, folders and ZIPs dropped on the window are installed on the selected
-headset.
+- Install APKs, folders and ZIPs: just drop them on the window.
+- Start, stop, update, back up and uninstall apps on the headset.
+- Back up saves and restore them, even into a renamed copy of the game.
+- Download games from your mirrors and show which ones have updates.
+- Make a second copy of a game under another package name, so both can be
+  installed at once. No Java needed.
+- Browse files on the headset and edit text files there.
+- Show battery, temperatures, Wi-Fi and controller charge, change refresh rate
+  and CPU/GPU levels, turn on wireless ADB, take screenshots.
+- Look inside an APK and run `adb shell` commands.
 
 ## Screenshots
 
-The games, the headset and the network here are made up.
+The games, the headset and the network here are placeholders.
 
 | Catalog | Catalog, cover grid |
 | --- | --- |
@@ -42,75 +40,94 @@ The games, the headset and the network here are made up.
 | **APK inspector** | **Color schemes** |
 | <picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/inspector-light.png"><img src="docs/screenshots/inspector-dark.png" alt="What is inside an APK"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/settings-light.png"><img src="docs/screenshots/settings-dark.png" alt="Appearance settings with dark and light schemes"></picture> |
 
+## Requirements
+
+- A Quest with developer mode turned on
+- A USB cable, at least for the first time
+- `adb`, plus `rclone` if you want mirrors. If you don't have them, the app
+  offers to download the official builds and checks their hashes
+- On Windows: Meta's Quest ADB driver
+- On Linux: Wayland or X11, Vulkan or OpenGL, `xdg-desktop-portal` and udev
+  rules for the headset, for example `android-udev`
+
+## Installing
+
+1. Download the app from the
+   [latest release](https://github.com/JonnyBro/quest-sideloader-rust/releases/latest).
+   For Windows there's an installer and a portable ZIP, for Linux a `.tar.gz`.
+1. Run the installer, or unpack the archive anywhere and start
+   `quest-sideloader`.
+1. Turn on developer mode in the Meta Horizon app on your phone.
+1. Connect the headset with the cable.
+1. Put it on and allow USB debugging. Tick "Always allow from this computer",
+   or it'll ask every time.
+
+The headset will show up in the top left corner.
+
+Notes:
+
+- The Windows builds aren't signed, so SmartScreen may complain on the first
+  start.
+- The installer doesn't need admin rights. When you uninstall the app, it asks
+  whether to delete your settings and data too.
+- On Linux you can add the app to the application menu: **Settings**,
+  **Application**, **Application menu**.
+- Settings and data are in your user folders. To keep everything in one place,
+  put an empty `portable.txt` next to the executable, and it'll all go to
+  `userdata` beside it.
+- Something broke? Logs for the last week are in `logs` inside the data folder.
+
 ## Mirrors
 
-The catalog is optional. Mirrors are added in Settings as a VRP-style server
-config (`{"baseUri": "...", "password": "<base64>"}`), a plain HTTP mirror, or
-an rclone config with a `Quest Games` folder. They are read through `rclone`.
+You don't need a mirror to install your own files, only for the catalog.
 
-Mirrors are run by volunteers, so the app goes easy on them. A game is only
-downloaded when you ask for it, the queue holds 10, and at most 5 run at once
-(2 by default). The list syncs on its own at most once a day, and interrupted
-downloads resume.
+1. Open **Settings**, **Mirrors** and press **Add mirror...**
+1. Paste a server config (`{"baseUri": "...", "password": "<base64>"}`), or
+   choose an rclone config that has a `Quest Games` folder on its remote.
+1. Open **Catalog** and press the sync button next to the title.
 
-When the headset has an app the catalog lacks, or a newer version, the Catalog
-tab offers to upload it through the mirror's upload config. Nothing is sent
-until you press Upload. An upload holds the APK, its OBB files, the headset
-model and a SHA-256 of the serial.
+Notes:
 
-Official builds get a short-lived API key from vrSrc and send it only to
-vrSrc's own mirror (`https://go.srcdl1.xyz`). Other mirrors you add never see
-it. Without a key the app doesn't contact that mirror at all, so your own
-builds can't use it.
-
-## Running
-
-- `adb`, on `PATH` or set in Settings. If it's missing, the app offers to
-  download Platform-Tools from Google and checks it against the size and SHA-1
-  in Google's SDK repository.
-- `rclone` for mirrors. If it's missing, the app offers to download the
-  official build and checks its SHA-256.
-- Windows: Meta's Quest ADB driver. The release has an installer (no admin
-  rights needed; uninstalling asks whether to delete the settings and data)
-  and a portable zip. Neither is signed, so SmartScreen may warn on the first start.
-- Linux: Wayland or X11, Vulkan or OpenGL, `xdg-desktop-portal` and udev rules
-  for the headset (for example `android-udev`). Settings, Application,
-  Application menu adds the app with its icon to the application menu.
-
-Settings and data live in the platform's user folders, logs in `logs` inside
-the data folder (one file a day, kept a week). For a portable copy, put an
-empty `portable.txt` next to the executable; everything then goes to a
-`userdata` folder beside it.
+- Volunteers run the mirrors, so please go easy on them. The app does too: up
+  to 10 games in the queue, 2 downloads at once (5 at most), and the list syncs
+  by itself once a day at most.
+- Interrupted downloads resume.
+- If you have an app the mirror lacks, or a newer version, the catalog offers to
+  upload it. Nothing is sent until you press **Upload**. An upload has the APK,
+  its OBB files, the headset model and a SHA-256 of the serial number.
 
 ## Building
 
-You need Rust 1.95+ and a C compiler. Also:
+You'll need:
 
-- Linux: `clang`, [mold](https://github.com/rui314/mold) (used by
-  `.cargo/config.toml`) and the dev packages for Wayland, xcb, xkbcommon,
-  fontconfig and Vulkan.
-- Windows: the MSVC build tools. Release builds have to run on Windows, since
-  gpui compiles its DirectX shaders there; cross-builds with cargo-xwin fail.
+- [Git](https://git-scm.com)
+- [Rust](https://rustup.rs) 1.95+
+- On Linux: `clang`, [mold](https://github.com/rui314/mold) and the dev packages
+  for fontconfig, freetype, Wayland, xkbcommon, xcb and Vulkan
+- On Windows: the MSVC build tools
 
-```bash
-git clone https://github.com/JonnyBro/quest-sideloader-rust.git
-cd quest-sideloader-rust
-cargo build --release
-cargo test
-```
+1. Clone the repository -
+   `git clone https://github.com/JonnyBro/quest-sideloader-rust.git`.
+1. Open its folder - `cd quest-sideloader-rust`.
+1. Build the app - `cargo build --release`.
+1. Start it - `./target/release/quest-sideloader`.
 
-CI builds official releases with the `QSR_CLIENT_ID` and `QSR_BUILD_SECRET`
-environment variables, taken from repository secrets. Never commit them. A
-fork needs its own application at vrSrc.
+Notes:
 
-`crates/core` is everything but the UI: settings, the engine, the ADB client,
-the catalog, downloads and installs. `crates/app` is the gpui application.
-
-## Credits
-
-- [Geist](https://github.com/vercel/geist-font). The license is in
-  [jonny-rust-ui](https://github.com/JonnyBro/jonny-rust-ui), next to the fonts.
+- Build the Windows release on Windows. Cross-builds fail, because gpui compiles
+  its shaders with DirectX.
+- `cargo run` starts a debug build. It's always portable, so it won't touch the
+  settings of your installed app.
+- Run the tests with `cargo test`.
+- Your own builds can't use the vrSrc mirror. If you have a fork, get your own
+  application at vrSrc and set `QSR_CLIENT_ID` and `QSR_BUILD_SECRET` when
+  building. Never commit them!
+- `crates/core` does all the work, `crates/app` is the window.
 
 ## License
 
 GPL-3.0-only, see [LICENSE](LICENSE).
+
+The [Geist](https://github.com/vercel/geist-font) font comes with
+[jonny-rust-ui](https://github.com/JonnyBro/jonny-rust-ui), its license is there
+too.
