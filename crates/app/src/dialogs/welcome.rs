@@ -5,7 +5,7 @@ use std::rc::Rc;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme, Selectable, Sizable, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Selectable, Sizable, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use quest_sideloader_core::settings::{Language, Theme};
@@ -92,7 +92,7 @@ impl Welcome {
 	fn set_theme(&mut self, theme: Theme, window: &mut Window, cx: &mut Context<Self>) {
 		self.draft.theme = theme;
 		// Applied right away, so the wizard itself shows the choice.
-		crate::theme::apply(&self.draft, window, cx);
+		crate::apply_theme(&self.draft, window, cx);
 	}
 
 	fn set_language(&mut self, language: Language, window: &mut Window, cx: &mut Context<Self>) {
@@ -198,11 +198,10 @@ impl Welcome {
 			.child(
 				h_flex()
 					.gap_2()
-					.child(div().flex_1().child(Input::new(&self.folder).small()))
+					.child(div().flex_1().child(Input::new(&self.folder)))
 					.child(
 						Button::new("browse")
 							.label(t!("common.browse"))
-							.small()
 							.outline()
 							.on_click(
 								cx.listener(|this, _, window, cx| this.pick_folder(window, cx)),
@@ -211,7 +210,6 @@ impl Welcome {
 					.child(
 						Button::new("default")
 							.label(t!("set.default"))
-							.small()
 							.outline()
 							.on_click(cx.listener(|this, _, window, cx| {
 								let dir = this.default_downloads.clone();
@@ -234,7 +232,6 @@ impl Welcome {
 		let go = |id: &'static str, label: String, step: Step| {
 			Button::new(id)
 				.label(label)
-				.small()
 				.on_click(cx.listener(move |this, _, _, cx| {
 					this.step = step;
 					cx.notify();
@@ -243,7 +240,6 @@ impl Welcome {
 		let close = |id: &'static str, label: String, outcome: Outcome| {
 			Button::new(id)
 				.label(label)
-				.small()
 				.on_click(cx.listener(move |this, _, window, cx| this.finish(outcome, window, cx)))
 		};
 		let right = match self.step {
@@ -307,7 +303,12 @@ impl Render for Welcome {
 			.gap_4()
 			.child(
 				v_flex()
-					.child(div().text_xl().child(t!("welcome.title").into_owned()))
+					.child(
+						div()
+							.text_lg()
+							.font_semibold()
+							.child(t!("welcome.title").into_owned()),
+					)
 					.child(
 						div()
 							.text_sm()

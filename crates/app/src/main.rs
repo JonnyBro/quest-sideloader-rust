@@ -10,13 +10,13 @@ mod icons;
 mod logbuf;
 mod notify;
 mod shell;
-mod theme;
 mod ui_state;
 mod views;
 mod widgets;
 
 use gpui_kit::*;
-use quest_sideloader_core::settings::Language;
+use jonny_rust_ui::theme::{self, Accent, Appearance, Brand, Mode};
+use quest_sideloader_core::settings::{Language, Theme};
 use quest_sideloader_core::{AppPaths, Settings};
 use tracing_subscriber::prelude::*;
 
@@ -46,8 +46,12 @@ fn main() {
 		.with_assets(icons::AppAssets)
 		.run(move |cx: &mut App| {
 			gpui_kit::init(cx);
-			theme::install(cx);
-			cx.set_global(theme::UiScale(scale));
+			let brand = Brand {
+				name: "Quest",
+				accent: Accent::BLUE,
+			};
+			theme::install(brand, cx);
+			theme::set_scale(scale, cx);
 
 			let options = WindowOptions {
 				window_bounds: Some(ui.window.map(|b| b.to_window()).unwrap_or_else(|| {
@@ -63,7 +67,7 @@ fn main() {
 			};
 			let for_theme = settings.clone();
 			gpui_kit::open_window(options, cx, move |window, cx| {
-				theme::apply(&for_theme, window, cx);
+				apply_theme(&for_theme, window, cx);
 				cx.new(|cx| {
 					shell::Shell::new(
 						shell::Startup {
@@ -90,6 +94,22 @@ pub fn base_title(portable: bool) -> &'static str {
 		"Quest Sideloader (portable)"
 	} else {
 		"Quest Sideloader"
+	}
+}
+
+fn apply_theme(settings: &Settings, window: &mut Window, cx: &mut App) {
+	theme::apply(&appearance(settings), window, cx);
+}
+
+fn appearance(settings: &Settings) -> Appearance {
+	Appearance {
+		mode: match settings.theme {
+			Theme::System => Mode::System,
+			Theme::Dark => Mode::Dark,
+			Theme::Light => Mode::Light,
+		},
+		dark_scheme: settings.dark_scheme.clone(),
+		light_scheme: settings.light_scheme.clone(),
 	}
 }
 
@@ -176,9 +196,10 @@ fn init_logging(
 	}
 }
 
-/// Big enough for the headset tab without scrolling, but never past a small screen.
+/// Wide enough for every catalog column with a headset connected, but never past
+/// a small screen.
 fn first_size(cx: &App) -> Size<Pixels> {
-	let (mut width, mut height) = (px(1440.), px(920.));
+	let (mut width, mut height) = (px(1500.), px(920.));
 	if let Some(display) = cx.primary_display() {
 		let screen = display.bounds().size;
 		width = width.min(screen.width * 0.9);

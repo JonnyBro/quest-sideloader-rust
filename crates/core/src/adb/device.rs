@@ -188,6 +188,24 @@ impl Device {
 		Ok(packages)
 	}
 
+	/// Unlike `third_party_packages`, finds built-in apps too.
+	async fn disabled_apps(&self) -> Vec<Package> {
+		let mut packages = match self
+			.shell_ok("pm list packages -f -U --show-versioncode -d")
+			.await
+		{
+			Ok(listing) => parse_packages(&listing),
+			Err(e) => {
+				tracing::warn!("couldn't list disabled apps: {e}");
+				Vec::new()
+			}
+		};
+		for package in &mut packages {
+			package.disabled = true;
+		}
+		packages
+	}
+
 	pub async fn free_space(&self, path: &str) -> Result<u64, AdbError> {
 		let out = self
 			.shell_ok(&format!("df -k {}", shell_words::quote(path)))
@@ -554,7 +572,7 @@ impl Device {
 	}
 
 	pub async fn info(&self) -> Result<DeviceInfo, AdbError> {
-		let (serial, model, android_version, battery, storage, packages) = tokio::try_join!(
+		let (serial, model, android_version, battery, storage, packages, mut disabled) = tokio::try_join!(
 			self.getprop("ro.serialno"),
 			self.getprop("ro.product.model"),
 			self.getprop("ro.build.version.release"),
@@ -562,7 +580,15 @@ impl Device {
 			// Right after boot /sdcard isn't mounted yet; the rest is still worth showing.
 			self.shell("df -k /sdcard"),
 			self.third_party_packages(),
+			async { Ok(self.disabled_apps().await) },
 		)?;
+		// The third-party listing knows more: install times and the firewall.
+		for app in &mut disabled {
+			if let Some(known) = packages.iter().find(|p| p.name == app.name) {
+				app.clone_from(known);
+				app.disabled = true;
+			}
+		}
 		Ok(DeviceInfo {
 			serial,
 			model,
@@ -573,6 +599,7 @@ impl Device {
 				.then(|| parse_df(&storage.stdout))
 				.flatten(),
 			packages,
+			disabled,
 		})
 	}
 }

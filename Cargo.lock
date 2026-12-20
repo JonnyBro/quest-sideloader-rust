@@ -3647,6 +3647,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "jonny-rust-ui"
+version = "0.1.6"
+source = "git+https://github.com/JonnyBro/jonny-rust-ui?tag=v0.1.6#dab927cf27cbc4b7ba83c1a963ccb3dfa9bcb135"
+dependencies = [
+ "gpui-kit",
+ "rust-i18n",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5281,6 +5292,7 @@ dependencies = [
  "chrono",
  "directories",
  "gpui-kit",
+ "jonny-rust-ui",
  "notify-rust",
  "quest-sideloader-core",
  "rfd",

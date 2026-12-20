@@ -37,20 +37,20 @@ impl CatalogView {
 		}
 
 		let mut facts: Vec<(String, String, bool)> = vec![
-			(t!("lib.release").into(), game.release_name.clone(), true),
+			(t!("lib.release").into(), game.release_name.clone(), false),
 			(t!("lib.package").into(), game.package.clone(), true),
 			(
 				t!("lib.col_version").into(),
 				game.version_code.map(|v| v.to_string()).unwrap_or_default(),
-				true,
+				false,
 			),
-			(t!("lib.col_size").into(), size_text(&game), true),
+			(t!("lib.col_size").into(), size_text(&game), false),
 			(
 				t!("lib.col_updated").into(),
 				mirror_time(&game.last_updated),
-				true,
+				false,
 			),
-			(t!("lib.col_popularity").into(), rank_text(rank), true),
+			(t!("lib.col_popularity").into(), rank_text(rank), false),
 		];
 		if let Some(apps) = &self.installed
 			&& let Some(Some(version)) = apps.versions.get(&game.package)
@@ -59,14 +59,14 @@ impl CatalogView {
 			if let Some(at) = apps.installed_at.get(&game.package) {
 				text.push_str(&format!(", {}", format_date(*at)));
 			}
-			facts.push((t!("lib.col_installed").into(), text, true));
+			facts.push((t!("lib.col_installed").into(), text, false));
 			if let Some(latest) = game.version_code.filter(|&latest| latest > *version) {
 				let text = if apps.held.contains(&game.package) {
 					t!("lib.update_held_value", have = version, latest = latest).into_owned()
 				} else {
 					format!("{version} -> {latest}")
 				};
-				facts.push((t!("lib.update").into(), text, true));
+				facts.push((t!("lib.update").into(), text, false));
 			}
 		}
 		let held = self
@@ -92,7 +92,9 @@ impl CatalogView {
 					HandleEdge::Leading,
 				))
 				.h_full()
+				.border_t_1()
 				.border_l_1()
+				.rounded_tl(theme.radius_lg)
 				.border_color(theme.border)
 				.bg(theme.sidebar)
 				.child(
@@ -100,7 +102,14 @@ impl CatalogView {
 						.px_4()
 						.pt_4()
 						.gap_2()
-						.child(div().flex_1().min_w_0().text_lg().child(game.name.clone()))
+						.child(
+							div()
+								.flex_1()
+								.min_w_0()
+								.text_lg()
+								.font_semibold()
+								.child(game.name.clone()),
+						)
 						.child({
 							let favorite = self.favorites.contains(&game.package);
 							let package = game.package.clone();
@@ -228,7 +237,7 @@ impl CatalogView {
 								},
 							)))
 							.children(status.and_then(|s| {
-								status_tag(s, &theme).map(|tag| {
+								status_tag(s).map(|tag| {
 									h_flex()
 										.gap_3()
 										.text_sm()

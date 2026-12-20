@@ -8,7 +8,9 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, IconName, Sizable, h_flex, v_flex};
+use gpui_kit::component::{
+	ActiveTheme, Disableable, Icon, IconName, Sizable, StyledExt, h_flex, v_flex,
+};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use quest_sideloader_core::catalog::{Catalog, Game};
@@ -16,12 +18,12 @@ use quest_sideloader_core::downloaded::DownloadedRelease;
 use quest_sideloader_core::{Command, Engine, TaskSnapshot, format_bytes};
 
 use crate::icons::AppIcon;
-use crate::theme::Mono;
 use crate::views::tasks::{TasksMode, TasksView};
-use crate::widgets::{
-	Confirm, column_header, confirm, content_width, fit_columns, format_date, open_folder,
-	send_item, soft_tag, table_row,
-};
+use crate::widgets::{Confirm, confirm, fit_columns, format_date, open_folder, send_item};
+use jonny_rust_ui::badge::{Badge, Tone};
+use jonny_rust_ui::page::{PageHeader, toolbar};
+use jonny_rust_ui::table::{framed_table, table_head, table_row, table_width};
+use jonny_rust_ui::theme::Mono;
 
 const ROW_HEIGHT: f32 = 44.;
 const COVER: (f32, f32) = (56., 31.5);
@@ -136,39 +138,27 @@ impl DownloadsView {
 			.is_some_and(|game| self.queue.read(cx).downloading(&game.name))
 	}
 
-	fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-		let theme = cx.theme();
-		let summary = self.releases.as_ref().map(|releases| {
+	fn header(&self, cx: &mut Context<Self>) -> PageHeader {
+		let mut header = PageHeader::new(t!("tab.downloads")).refresh(
+			t!("common.refresh"),
+			cx.listener(|this, _, _, _| this.engine.send(Command::ListDownloads)),
+		);
+		if let Some(releases) = &self.releases {
 			let total: u64 = releases.iter().map(|r| r.size).sum();
-			t!("dl.summary", n = releases.len(), size = format_bytes(total)).into_owned()
-		});
+			header = header.subtitle(t!(
+				"dl.summary",
+				n = releases.len(),
+				size = format_bytes(total)
+			));
+		}
 		let folder = self.folder.clone();
-		h_flex()
-			.px_5()
-			.pt_4()
-			.pb_2()
-			.gap_3()
-			.child(div().text_xl().child(t!("tab.downloads").into_owned()))
-			.children(summary.map(|s| div().text_color(theme.muted_foreground).child(s)))
-			.child(div().flex_1())
-			.child(
-				Button::new("refresh")
-					.icon(Icon::from(AppIcon::Refresh))
-					.ghost()
-					.small()
-					.tooltip(t!("common.refresh"))
-					.on_click(
-						cx.listener(|this, _, _, _| this.engine.send(Command::ListDownloads)),
-					),
-			)
-			.child(
-				Button::new("open-folder")
-					.label(t!("common.open_folder"))
-					.icon(Icon::new(IconName::FolderOpen))
-					.small()
-					.outline()
-					.on_click(move |_, _, _| open_folder(&folder)),
-			)
+		header.action(
+			Button::new("open-folder")
+				.label(t!("common.open_folder"))
+				.icon(Icon::new(IconName::FolderOpen))
+				.outline()
+				.on_click(move |_, _, _| open_folder(&folder)),
+		)
 	}
 
 	fn releases(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -195,7 +185,7 @@ impl DownloadsView {
 		}
 		let needle = self.search.read(cx).value().trim().to_lowercase();
 		let c = self.cols;
-		let header = column_header(cx)
+		let header = table_head(cx)
 			.child(div().w(px(COVER.0)).flex_shrink_0())
 			.child(
 				div()
@@ -233,14 +223,14 @@ impl DownloadsView {
 						.w(px(COVER.0))
 						.h(px(COVER.1))
 						.flex_shrink_0()
-						.rounded(px(4.))
+						.rounded(px(6.))
 						.object_fit(ObjectFit::Cover)
 						.into_any_element(),
 					None => div()
 						.w(px(COVER.0))
 						.h(px(COVER.1))
 						.flex_shrink_0()
-						.rounded(px(4.))
+						.rounded(px(6.))
 						.bg(theme.muted)
 						.into_any_element(),
 				};
@@ -324,7 +314,7 @@ impl DownloadsView {
 					let (name, size, incomplete) =
 						(release.name.clone(), release.size, release.incomplete);
 					Button::new(("delete", ix))
-						.icon(Icon::new(IconName::Delete))
+						.icon(Icon::from(AppIcon::Trash))
 						.ghost()
 						.xsmall()
 						.tooltip(t!("common.delete"))
@@ -343,18 +333,25 @@ impl DownloadsView {
 						release_menu(menu, &engine, &view, &release, target.as_ref())
 					}
 				};
-				table_row(("release", ix), ROW_HEIGHT, &theme)
+				table_row(("release", ix), px(ROW_HEIGHT), false, cx)
 					.child(cover)
 					.child(
 						h_flex()
 							.flex_1()
 							.min_w(px(NAME_MIN))
 							.gap_2()
-							.child(div().min_w_0().truncate().child(release.name.clone()))
+							.child(
+								div()
+									.min_w_0()
+									.truncate()
+									.font_medium()
+									.child(release.name.clone()),
+							)
 							.when(release.incomplete, |d| {
 								d.child(
-									soft_tag(theme.warning, t!("dl.incomplete").into_owned())
-										.flex_shrink_0(),
+									div()
+										.flex_shrink_0()
+										.child(Badge::new(Tone::Warning, t!("dl.incomplete"))),
 								)
 							}),
 					)
@@ -365,7 +362,6 @@ impl DownloadsView {
 								.flex_shrink_0()
 								.text_right()
 								.text_sm()
-								.mono(cx)
 								.child(format_bytes(release.size)),
 						)
 					})
@@ -376,7 +372,6 @@ impl DownloadsView {
 								.flex_shrink_0()
 								.text_right()
 								.text_sm()
-								.mono(cx)
 								.child(release.modified.map(format_date).unwrap_or_default()),
 						)
 					})
@@ -395,7 +390,16 @@ impl DownloadsView {
 					)
 					.context_menu(menu)
 			});
-		v_flex().child(header).children(rows).into_any_element()
+		let rows: Vec<_> = rows.collect();
+		let count = rows.len();
+		framed_table(
+			header,
+			v_flex().flex_1().children(rows),
+			count,
+			px(ROW_HEIGHT),
+			cx,
+		)
+		.into_any_element()
 	}
 }
 
@@ -493,8 +497,8 @@ impl Render for DownloadsView {
 			self.engine.send(Command::ListDownloads);
 		}
 		let fit = fit_columns(
-			content_width(window, 0.),
-			40. + COVER.0 + 16. + NAME_MIN + 16. + ACTIONS_W,
+			table_width(window, px(0.), cx).as_f32(),
+			COVER.0 + 16. + NAME_MIN + 16. + ACTIONS_W,
 			&[(SIZE_W, 1), (DATE_W, 0)],
 		);
 		self.cols = [fit[0], fit[1]];
@@ -505,15 +509,9 @@ impl Render for DownloadsView {
 				v_flex()
 					.child(self.queue.clone())
 					.child(
-						h_flex()
-							.px_5()
-							.py_2()
+						toolbar()
 							.gap_3()
-							.child(
-								div()
-									.text_color(theme.muted_foreground)
-									.child(t!("dl.on_disk").into_owned()),
-							)
+							.child(div().font_medium().child(t!("dl.on_disk").into_owned()))
 							.child(
 								div()
 									.min_w_0()
@@ -528,8 +526,7 @@ impl Render for DownloadsView {
 								Input::new(&self.search)
 									.prefix(Icon::new(IconName::Search).small())
 									.cleanable(true)
-									.small()
-									.w(px(240.)),
+									.w(rems(16.)),
 							),
 					)
 					.child(releases),

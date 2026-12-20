@@ -18,10 +18,9 @@ use quest_sideloader_core::{Command, Engine, format_bytes};
 
 use super::text_editor::{TextEditor, TextEditorEvent};
 use crate::icons::AppIcon;
-use crate::theme::Mono;
-use crate::widgets::{
-	Confirm, ScrollList, centered, column_header, confirm, format_date, prompt_name, table_row,
-};
+use crate::widgets::{Confirm, ScrollList, centered, confirm, format_date, prompt_name};
+use jonny_rust_ui::table::{framed_table, table_head, table_row};
+use jonny_rust_ui::theme::Mono;
 
 const ROW_HEIGHT: f32 = 36.;
 const SIZE_W: f32 = 96.;
@@ -499,16 +498,18 @@ impl FilesView {
 					.when(ix > 0 && !(ix == 1 && top == "/"), |d| {
 						d.child(div().text_color(separator).child("/"))
 					})
-					.child(
+					.child(if ix == last {
+						div().px_1().text_xs().child(label).into_any_element()
+					} else {
 						Button::new(("crumb", ix))
 							.label(label)
 							.ghost()
 							.xsmall()
-							.disabled(ix == last)
 							.on_click(
 								cx.listener(move |this, _, _, cx| this.open(path.clone(), cx)),
-							),
-					)
+							)
+							.into_any_element()
+					})
 			}))
 	}
 
@@ -620,7 +621,7 @@ impl FilesView {
 			)
 			.child(
 				Button::new("delete")
-					.icon(Icon::new(IconName::Delete))
+					.icon(Icon::from(AppIcon::Trash))
 					.label(t!("common.delete"))
 					.outline()
 					.small()
@@ -674,7 +675,7 @@ impl FilesView {
 						cx.listener(|this, _, window, cx| this.pick_and_push(false, window, cx)),
 					),
 			);
-		v_flex().gap_2().px_5().py_3().child(navigation).child(
+		v_flex().gap_2().px_5().pb_3().child(navigation).child(
 			h_flex()
 				.gap_2()
 				.flex_wrap()
@@ -684,10 +685,10 @@ impl FilesView {
 		)
 	}
 
-	fn header_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+	fn header_row(&self, cx: &mut Context<Self>) -> Div {
 		let entries = self.listed();
 		let all = !entries.is_empty() && self.selected.len() == entries.len();
-		column_header(cx)
+		table_head(cx)
 			.child(
 				Checkbox::new("select-all")
 					.checked(all)
@@ -755,90 +756,92 @@ impl FilesView {
 				let path = join(&self.path, &entry.name);
 				let is_dir = entry.is_dir;
 				let icon = if is_dir {
-					Icon::new(IconName::Folder).text_color(theme.primary)
+					Icon::new(IconName::Folder).text_color(theme.link)
 				} else {
 					Icon::from(AppIcon::File).text_color(theme.muted_foreground)
 				};
-				table_row(("file-row", ix), ROW_HEIGHT, &theme)
-					.when(is_dir, |r| r.cursor_pointer())
-					.on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-						if is_dir {
-							this.open(path.clone(), cx);
-						} else if event.click_count() == 1 {
-							if !this.selected.remove(&name) {
-								this.selected.insert(name.clone());
-							}
-							cx.notify();
+				table_row(
+					("file-row", ix),
+					px(ROW_HEIGHT),
+					self.selected.contains(&entry.name),
+					cx,
+				)
+				.when(is_dir, |r| r.cursor_pointer())
+				.on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+					if is_dir {
+						this.open(path.clone(), cx);
+					} else if event.click_count() == 1 {
+						if !this.selected.remove(&name) {
+							this.selected.insert(name.clone());
 						}
-					}))
-					.child({
-						let name = entry.name.clone();
-						Checkbox::new(("file-check", ix))
-							.checked(self.selected.contains(&entry.name))
-							.on_click(cx.listener(move |this, checked: &bool, _, cx| {
-								if *checked {
-									this.selected.insert(name.clone());
-								} else {
-									this.selected.remove(&name);
-								}
-								cx.stop_propagation();
-								cx.notify();
-							}))
-					})
-					.child(
-						h_flex()
-							.flex_1()
-							.min_w_0()
-							.gap_2()
-							.child(icon.small())
-							.child(div().truncate().child(entry.name.clone())),
-					)
-					.child(
-						div()
-							.w(px(MODE_W))
-							.flex_shrink_0()
-							.text_sm()
-							.text_color(theme.muted_foreground)
-							.mono(cx)
-							.child(entry.mode.clone()),
-					)
-					.children([&entry.owner, &entry.group].map(|name| {
-						div()
-							.w(px(OWNER_W))
-							.flex_shrink_0()
-							.truncate()
-							.text_sm()
-							.text_color(theme.muted_foreground)
-							.mono(cx)
-							.child(name.clone())
-					}))
-					.child(
-						div()
-							.w(px(DATE_W))
-							.flex_shrink_0()
-							.text_sm()
-							.text_color(theme.muted_foreground)
-							.mono(cx)
-							.child(format_date(entry.modified)),
-					)
-					.child(
-						div()
-							.w(px(SIZE_W))
-							.flex_shrink_0()
-							.text_right()
-							.text_sm()
-							.mono(cx)
-							.child(if is_dir {
-								String::new()
+						cx.notify();
+					}
+				}))
+				.child({
+					let name = entry.name.clone();
+					Checkbox::new(("file-check", ix))
+						.checked(self.selected.contains(&entry.name))
+						.on_click(cx.listener(move |this, checked: &bool, _, cx| {
+							if *checked {
+								this.selected.insert(name.clone());
 							} else {
-								format_bytes(entry.size)
-							}),
-					)
-					.context_menu({
-						let (view, name) = (cx.entity().downgrade(), entry.name.clone());
-						move |menu, _, cx| file_menu(menu, &view, &name, is_dir, cx)
-					})
-					.into_any_element()
+								this.selected.remove(&name);
+							}
+							cx.stop_propagation();
+							cx.notify();
+						}))
+				})
+				.child(
+					h_flex()
+						.flex_1()
+						.min_w_0()
+						.gap_2()
+						.child(icon.small())
+						.child(div().truncate().child(entry.name.clone())),
+				)
+				.child(
+					div()
+						.w(px(MODE_W))
+						.flex_shrink_0()
+						.text_sm()
+						.text_color(theme.muted_foreground)
+						.mono(cx)
+						.child(entry.mode.clone()),
+				)
+				.children([&entry.owner, &entry.group].map(|name| {
+					div()
+						.w(px(OWNER_W))
+						.flex_shrink_0()
+						.truncate()
+						.text_sm()
+						.text_color(theme.muted_foreground)
+						.child(name.clone())
+				}))
+				.child(
+					div()
+						.w(px(DATE_W))
+						.flex_shrink_0()
+						.text_sm()
+						.text_color(theme.muted_foreground)
+						.child(format_date(entry.modified)),
+				)
+				.child(
+					div()
+						.w(px(SIZE_W))
+						.flex_shrink_0()
+						.text_right()
+						.text_sm()
+						.child(if is_dir {
+							String::new()
+						} else {
+							format_bytes(entry.size)
+						}),
+				)
+				.context_menu({
+					let (view, name) = (cx.entity().downgrade(), entry.name.clone());
+					move |menu, _, cx| file_menu(menu, &view, &name, is_dir, cx)
+				})
+				.into_any_element()
 			})
 			.collect()
 	}
@@ -962,15 +965,18 @@ impl Render for FilesView {
 				.into_any_element(),
 			Some(Err(e)) => centered(e.clone(), cx),
 			Some(Ok(entries)) if entries.is_empty() => centered(t!("files.empty").into_owned(), cx),
-			Some(Ok(entries)) => ScrollList::new(
-				"headset-files-scroll",
-				uniform_list(
-					"headset-files",
-					entries.len(),
-					cx.processor(Self::render_rows),
-				),
-			)
-			.into_any_element(),
+			Some(Ok(entries)) => {
+				let count = entries.len();
+				let rows = uniform_list("headset-files", count, cx.processor(Self::render_rows));
+				framed_table(
+					self.header_row(cx),
+					ScrollList::new("headset-files-scroll", rows),
+					count,
+					px(ROW_HEIGHT),
+					cx,
+				)
+				.into_any_element()
+			}
 		};
 		let drop_tint = cx.theme().primary.opacity(0.08);
 		let drop_border = cx.theme().primary;
@@ -990,13 +996,12 @@ impl Render for FilesView {
 				d.child(
 					div()
 						.px_5()
-						.pb_2()
+						.pb_3()
 						.text_sm()
 						.text_color(cx.theme().muted_foreground)
 						.child(t!("files.read_only").into_owned()),
 				)
 			})
-			.child(self.header_row(cx))
 			.child(body)
 			.into_any_element()
 	}

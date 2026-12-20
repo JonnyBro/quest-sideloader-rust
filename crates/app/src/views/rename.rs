@@ -10,7 +10,7 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
-	ActiveTheme, Disableable, Icon, IconName, Sizable, Theme, h_flex, v_flex,
+	ActiveTheme, Disableable, Icon, IconName, Sizable, StyledExt, Theme, h_flex, v_flex,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -21,8 +21,9 @@ use quest_sideloader_core::rename::{
 use quest_sideloader_core::{Command, Engine, TaskId, TaskSnapshot, TaskState};
 
 use crate::icons::AppIcon;
-use crate::theme::Mono;
 use crate::widgets::centered;
+use jonny_rust_ui::page::PageHeader;
+use jonny_rust_ui::theme::Mono;
 
 const LIST_WIDTH: f32 = 280.;
 
@@ -285,7 +286,7 @@ impl RenameView {
 					v_flex()
 						.flex_1()
 						.min_w_0()
-						.child(div().truncate().child(item.title()))
+						.child(div().truncate().font_medium().child(item.title()))
 						.child(
 							div()
 								.truncate()
@@ -330,7 +331,14 @@ impl RenameView {
 			.child(
 				h_flex()
 					.gap_2()
-					.child(div().text_xl().min_w_0().truncate().child(item.title()))
+					.child(
+						div()
+							.text_lg()
+							.font_semibold()
+							.min_w_0()
+							.truncate()
+							.child(item.title()),
+					)
 					.child(
 						Button::new("reanalyze")
 							.icon(Icon::from(AppIcon::Refresh))
@@ -389,7 +397,7 @@ impl RenameView {
 		let input = item.new_package.clone();
 		let suggestion = suggest_package(old);
 		let summary = v_flex()
-			.gap_2()
+			.gap_1()
 			.child(fact(
 				t!("rn.package").into(),
 				div().mono(cx).child(old.to_owned()),
@@ -404,12 +412,11 @@ impl RenameView {
 						div()
 							.w(px(340.))
 							.mono(cx)
-							.child(Input::new(&item.new_package).small()),
+							.child(Input::new(&item.new_package)),
 					)
 					.child(
 						Button::new("suggest")
 							.label(t!("rn.suggest"))
-							.small()
 							.outline()
 							.on_click(move |_, window, cx| {
 								let suggestion = suggestion.clone();
@@ -434,7 +441,7 @@ impl RenameView {
 				if new_key {
 					v_flex()
 						.gap_1()
-						.child(div().w(px(340.)).child(Input::new(&item.key_name).small()))
+						.child(div().w(px(340.)).child(Input::new(&item.key_name)))
 						.child(
 							div()
 								.text_sm()
@@ -752,7 +759,7 @@ impl RenameView {
 					})),
 			)
 			.when_some(item.build.as_ref(), |b, build| {
-				b.child(build_status(build, &theme, cx))
+				b.child(build_status(build, &theme))
 			});
 
 		v_flex()
@@ -805,7 +812,7 @@ impl RenameView {
 						})
 						.small(),
 					)
-					.child(div().child(title))
+					.child(div().font_medium().child(title))
 					.on_click(cx.listener(move |this, _, _, cx| {
 						if let Some(item) = this.item_mut(id) {
 							if let Some(pos) = item.folded.iter().position(|k| *k == key) {
@@ -877,50 +884,52 @@ fn changes(key: &str, rows: &[Change], theme: &Theme, cx: &App) -> AnyElement {
 				.child(
 					cell(format!("{key}-after-{ix}"), after_text, after_full)
 						.when(same, |d| d.text_color(theme.muted_foreground))
-						.when(row.note.is_some(), |d| d.text_color(theme.info)),
+						.when(row.note.is_some(), |d| d.text_color(theme.link)),
 				)
 		}))
 		.into_any_element()
 }
 
+/// Every row is as tall as an input, so a label lines up with its value even
+/// when there is a hint below.
 fn fact(label: String, value: impl IntoElement, theme: &Theme) -> impl IntoElement {
+	let height = rems(2.);
 	h_flex()
+		.items_start()
 		.gap_4()
 		.child(
-			div()
+			h_flex()
 				.w(px(160.))
+				.h(height)
 				.flex_shrink_0()
 				.text_color(theme.muted_foreground)
 				.child(label),
 		)
-		.child(value)
+		.child(
+			v_flex()
+				.flex_1()
+				.min_w_0()
+				.min_h(height)
+				.justify_center()
+				.child(value),
+		)
 }
 
 impl Render for RenameView {
 	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let theme = cx.theme().clone();
-		let header = h_flex()
-			.px_5()
-			.pt_4()
-			.pb_3()
-			.gap_3()
-			.border_b_1()
-			.border_color(theme.border)
-			.child(div().text_xl().child(t!("rn.heading").into_owned()))
-			.child(div().flex_1())
-			.child(
+		let header = PageHeader::new(t!("rn.heading"))
+			.action(
 				Button::new("add-apk")
 					.label(t!("rn.add_apk"))
 					.icon(Icon::new(IconName::File))
-					.small()
 					.outline()
 					.on_click(cx.listener(|this, _, window, cx| this.pick(false, window, cx))),
 			)
-			.child(
+			.action(
 				Button::new("add-folder")
 					.label(t!("rn.add_folder"))
 					.icon(Icon::new(IconName::FolderOpen))
-					.small()
 					.outline()
 					.on_click(cx.listener(|this, _, window, cx| this.pick(true, window, cx))),
 			);
@@ -931,7 +940,12 @@ impl Render for RenameView {
 				.justify_center()
 				.gap_1()
 				.p_8()
-				.child(div().text_lg().child(t!("rn.empty_title").into_owned()))
+				.child(
+					div()
+						.text_lg()
+						.font_medium()
+						.child(t!("rn.empty_title").into_owned()),
+				)
 				.child(
 					div()
 						.text_color(theme.muted_foreground)
@@ -954,6 +968,8 @@ impl Render for RenameView {
 			};
 			h_flex()
 				.size_full()
+				.border_t_1()
+				.border_color(theme.border)
 				.child(self.list(cx))
 				.child(details)
 				.into_any_element()
@@ -965,7 +981,7 @@ impl Render for RenameView {
 	}
 }
 
-fn build_status(build: &Build, theme: &Theme, cx: &App) -> AnyElement {
+fn build_status(build: &Build, theme: &Theme) -> AnyElement {
 	let Some(task) = &build.snapshot else {
 		return h_flex()
 			.gap_2()
@@ -999,7 +1015,7 @@ fn build_status(build: &Build, theme: &Theme, cx: &App) -> AnyElement {
 				Some(p) => h_flex()
 					.gap_2()
 					.child(Progress::new("build-progress").value(p * 100.).w(px(200.)))
-					.child(div().text_sm().mono(cx).child(format!("{:.0}%", p * 100.)))
+					.child(div().text_sm().child(format!("{:.0}%", p * 100.)))
 					.into_any_element(),
 				None => Spinner::new().small().into_any_element(),
 			})

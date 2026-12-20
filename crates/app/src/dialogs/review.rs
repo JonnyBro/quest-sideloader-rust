@@ -9,7 +9,7 @@ use gpui_kit::*;
 use quest_sideloader_core::sideload::script::{LineKind, ScriptAnalysis, ScriptLine, Verdict};
 use quest_sideloader_core::{Command, Engine, ReviewDecision, TaskId};
 
-use crate::theme::Mono;
+use jonny_rust_ui::theme::Mono;
 
 pub struct PendingReview {
 	pub task: TaskId,

@@ -5,13 +5,13 @@ use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{ActiveTheme, Disableable, Sizable, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{
+	ActiveTheme, Disableable, Sizable, StyledExt, WindowExt, h_flex, v_flex,
+};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use quest_sideloader_core::adb::MdnsService;
 use quest_sideloader_core::{Command, Engine};
-
-use crate::theme::Mono;
 
 /// The server finds headsets over time, so the list is asked for again while
 /// the dialog is open.
@@ -111,12 +111,11 @@ impl WifiDialog {
 							v_flex()
 								.flex_1()
 								.min_w_0()
-								.child(div().truncate().child(name.to_owned()))
+								.child(div().truncate().font_medium().child(name.to_owned()))
 								.child(
 									div()
 										.text_sm()
 										.text_color(theme.muted_foreground)
-										.mono(cx)
 										.child(service.address.clone()),
 								),
 						)

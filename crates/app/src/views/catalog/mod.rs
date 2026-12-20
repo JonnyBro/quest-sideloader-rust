@@ -16,10 +16,12 @@ use std::time::SystemTime;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
-use gpui_kit::component::progress::Progress;
 use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
-	ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable, Theme, WindowExt, h_flex, v_flex,
+	ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable, StyledExt, Theme, WindowExt,
+	h_flex, v_flex,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -29,12 +31,15 @@ use quest_sideloader_core::mirror_key::KeyStatus;
 use quest_sideloader_core::{CatalogStatus, Command, Engine, format_bytes};
 use serde::{Deserialize, Serialize};
 
-use crate::theme::Mono;
 use crate::widgets::{
-	EdgeDrag, centered, column_header, content_width, edge_handle, fit_columns, format_date,
-	soft_tag, table_row, update_tip, with_scrollbar, with_tip,
+	EdgeDrag, centered, content_width, edge_handle, fit_columns, format_date, update_tip,
+	with_scrollbar, with_tip,
 };
 use gpui_kit::component::resizable::HandleEdge;
+use jonny_rust_ui::badge::{Badge, Tone, dot};
+use jonny_rust_ui::page::{PageHeader, toolbar};
+use jonny_rust_ui::table::{framed_table, table_head, table_row, table_width};
+use jonny_rust_ui::theme::Mono;
 
 const ROW_HEIGHT: f32 = 52.;
 const COVER: (f32, f32) = (80., 45.);
@@ -337,17 +342,18 @@ impl CatalogView {
 		}
 	}
 
-	fn health_dot(&self, cx: &App) -> Option<AnyElement> {
-		self.mirror.as_ref()?;
-		let theme = cx.theme();
+	fn health_badge(&self) -> Option<Badge> {
+		let health = self.health.as_ref()?;
+		if health.failing() {
+			return Some(Badge::new(Tone::Danger, t!("lib.mirror_error")));
+		}
+		matches!(health.key, KeyStatus::Failed(_) | KeyStatus::NotInBuild)
+			.then(|| Badge::new(Tone::Warning, t!("lib.no_key")))
+	}
+
+	fn health_details(&self) -> String {
 		let health = self.health.as_ref();
 		let key = health.map(|h| &h.key);
-		let color = match health {
-			Some(h) if h.failing() => theme.danger,
-			_ if matches!(key, Some(KeyStatus::Failed(_) | KeyStatus::NotInBuild)) => theme.warning,
-			Some(h) if h.last_ok.is_some() => theme.success,
-			_ => theme.muted_foreground,
-		};
 		let mut lines = vec![
 			match &self.catalog {
 				Some(c) => t!("lib.health_synced", ago = ago(c.synced_at)),
@@ -372,11 +378,7 @@ impl CatalogView {
 			Some(KeyStatus::Ready { expires_at: None }) => t!("lib.key_ready").into_owned(),
 			Some(KeyStatus::Failed(e)) => t!("lib.key_failed", error = e).into_owned(),
 		});
-		Some(with_tip(
-			"mirror-health",
-			div().size_2().rounded_full().bg(color),
-			lines.join("\n"),
-		))
+		lines.join("\n")
 	}
 
 	pub fn set_marks(
@@ -582,7 +584,7 @@ impl CatalogView {
 			.when(self.hidden.contains(&game.package), |d| {
 				d.text_color(theme.muted_foreground)
 			})
-			.child(div().truncate().child(game.name.clone()))
+			.child(div().truncate().font_medium().child(game.name.clone()))
 	}
 
 	fn download(&self, index: usize, install: bool, streaming: bool) {
@@ -657,88 +659,84 @@ impl CatalogView {
 		cx.stop_propagation();
 	}
 
-	fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-		let theme = cx.theme();
-		let muted = theme.muted_foreground;
-		let syncing = matches!(self.status, CatalogStatus::Syncing { .. });
-		let status = match &self.status {
-			CatalogStatus::Syncing { stage, progress } => h_flex()
-				.gap_2()
-				.min_w_0()
-				.children(
-					progress.map(|p| Progress::new("sync-progress").value(p * 100.).w(px(120.))),
-				)
-				.child(div().truncate().text_color(muted).child(stage.clone()))
-				.into_any_element(),
-			CatalogStatus::Failed { error, .. } => with_tip(
-				"sync-failed",
-				div()
-					.truncate()
-					.text_color(theme.danger)
-					.child(t!("lib.sync_failed").into_owned()),
-				error.clone(),
-			),
-			CatalogStatus::Idle => div()
-				.truncate()
-				.text_color(muted)
-				.children(self.catalog.as_ref().map(|c| {
-					t!("lib.synced", n = c.games.len(), ago = ago(c.synced_at)).into_owned()
-				}))
-				.into_any_element(),
+	fn header(&self, cx: &mut Context<Self>) -> PageHeader {
+		let synced = self
+			.catalog
+			.as_ref()
+			.map(|c| t!("lib.synced", n = c.games.len(), ago = ago(c.synced_at)).into_owned());
+		let state = match &self.status {
+			CatalogStatus::Syncing { stage, progress } => Some(match progress {
+				Some(p) => format!("{stage} {:.0}%", p * 100.),
+				None => stage.clone(),
+			}),
+			_ => synced,
 		};
-		h_flex()
-			.px_5()
-			.pt_4()
-			.pb_2()
-			.gap_3()
-			.child(
-				div()
-					.text_xl()
-					.flex_shrink_0()
-					.child(t!("tab.catalog").into_owned()),
-			)
-			.children(
-				self.mirror
-					.clone()
-					.map(|name| div().flex_shrink_0().text_color(muted).child(name)),
-			)
-			.children(self.health_dot(cx))
-			.child(div().flex_1().min_w_0().text_sm().child(status))
-			.when(self.mirror.is_some(), |this| {
-				this.child(
-					Button::new("sync")
-						.label(t!("lib.sync"))
-						.icon(Icon::from(crate::icons::AppIcon::Refresh))
-						.small()
-						.outline()
-						.loading(syncing)
-						.disabled(syncing)
-						.on_click(
-							cx.listener(|this, _, _, _| this.engine.send(Command::SyncCatalog)),
-						),
+		let subtitle: Vec<String> = self.mirror.iter().cloned().chain(state).collect();
+		let mut header = PageHeader::new(t!("tab.catalog"));
+		if !subtitle.is_empty() {
+			header = header.subtitle(subtitle.join(" / "));
+		}
+		if self.mirror.is_some() {
+			header = header
+				.subtitle_tooltip(self.health_details())
+				.refresh(
+					t!("lib.sync"),
+					cx.listener(|this, _, _, _| this.engine.send(Command::SyncCatalog)),
 				)
-			})
+				.refreshing(matches!(self.status, CatalogStatus::Syncing { .. }));
+		}
+		// A failed sync also marks the mirror as failing, one badge is enough.
+		let problem = match &self.status {
+			CatalogStatus::Failed { error, .. } => Some((
+				Badge::new(Tone::Danger, t!("lib.sync_failed")),
+				format!("{error}\n\n{}", self.health_details()),
+			)),
+			_ if self.mirror.is_some() => self.health_badge().map(|b| (b, self.health_details())),
+			_ => None,
+		};
+		match problem {
+			Some((badge, tip)) => header.action(with_tip("mirror-problem", badge, tip)),
+			None => header,
+		}
 	}
 
 	fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
 		let (filter, sort, descending) = self.effective();
 		let connected = self.installed.is_some();
-		let filter_button = |id: &'static str, value: Filter, label: String| {
-			Button::new(id)
-				.label(label)
-				.ghost()
-				.small()
-				.selected(filter == value)
-				.disabled(value.needs_headset() && !connected)
-				.when(value.needs_headset() && !connected, |b| {
-					b.tooltip(t!("lib.connect_compare"))
-				})
-				.on_click(cx.listener(move |this, _, _, cx| {
-					this.filter = value;
-					this.rows_dirty = true;
-					cx.notify();
-				}))
-		};
+		const FILTERS: [Filter; 4] = [
+			Filter::All,
+			Filter::Favorites,
+			Filter::Installed,
+			Filter::Updates,
+		];
+		let filters = TabBar::new("catalog-filters")
+			.segmented()
+			.selected_index(FILTERS.iter().position(|f| *f == filter).unwrap_or(0))
+			.children(FILTERS.map(|value| {
+				let label = match value {
+					Filter::All => t!("lib.all"),
+					Filter::Favorites => t!("lib.favorites"),
+					Filter::Installed => t!("lib.installed"),
+					Filter::Updates => t!("lib.updates"),
+				};
+				let disabled = value.needs_headset() && !connected;
+				Tab::new()
+					.label(label.into_owned())
+					.disabled(disabled)
+					.when(disabled, |tab| {
+						tab.opacity(0.5).tooltip(|window, cx| {
+							Tooltip::new(t!("lib.connect_compare").into_owned()).build(window, cx)
+						})
+					})
+			}))
+			.on_click(cx.listener(move |this, ix: &usize, _, cx| {
+				if FILTERS[*ix].needs_headset() && !connected {
+					return;
+				}
+				this.filter = FILTERS[*ix];
+				this.rows_dirty = true;
+				cx.notify();
+			}));
 		let layout_button = |id: &'static str, value: Layout, icon: IconName, tip: String| {
 			Button::new(id)
 				.icon(Icon::new(icon))
@@ -752,40 +750,18 @@ impl CatalogView {
 				}))
 		};
 		let view = cx.entity().downgrade();
-		h_flex()
+		toolbar()
 			.gap_3()
-			.px_5()
-			.py_2()
 			.child(
 				Input::new(&self.search)
 					.prefix(Icon::new(IconName::Search).small())
 					.cleanable(true)
-					.small()
-					.w(px(300.)),
+					.w(rems(18.)),
 			)
+			.child(filters)
 			.child(
 				h_flex()
 					.gap_1()
-					.child(filter_button(
-						"filter-all",
-						Filter::All,
-						t!("lib.all").into(),
-					))
-					.child(filter_button(
-						"filter-favorites",
-						Filter::Favorites,
-						t!("lib.favorites").into(),
-					))
-					.child(filter_button(
-						"filter-installed",
-						Filter::Installed,
-						t!("lib.installed").into(),
-					))
-					.child(filter_button(
-						"filter-updates",
-						Filter::Updates,
-						t!("lib.updates").into(),
-					))
 					.child(
 						Button::new("filter-adult")
 							.label("18+")
@@ -958,25 +934,33 @@ impl Render for CatalogView {
 		} else {
 			0.
 		};
-		let installed_w = if self.installed.is_some() {
-			INSTALLED_W
+		let connected = self.installed.is_some();
+		let (installed_w, status_w) = if connected {
+			(INSTALLED_W, STATUS_W)
 		} else {
-			0.
+			(0., 0.)
 		};
 		// Status stays longest, popularity goes first.
 		let fit = fit_columns(
-			content_width(window, beside),
-			40. + COVER.0 + 16. + NAME_MIN,
+			table_width(window, px(beside), cx).as_f32(),
+			COVER.0 + 16. + NAME_MIN,
 			&[
 				(VERSION_W, 4),
 				(installed_w, 1),
 				(SIZE_W, 3),
 				(DATE_W, 2),
 				(RANK_W, 0),
-				(STATUS_W, 5),
+				(status_w, 5),
 			],
 		);
-		self.cols = [fit[0], fit[1], fit[2], fit[3], fit[4], fit[5]];
+		self.cols = [
+			fit[0],
+			connected && fit[1],
+			fit[2],
+			fit[3],
+			fit[4],
+			connected && fit[5],
+		];
 		let body = if self.rows.is_empty() {
 			v_flex()
 				.size_full()
@@ -1013,8 +997,6 @@ impl Render for CatalogView {
 					.id("catalog-split")
 					.flex_1()
 					.min_h_0()
-					.border_t_1()
-					.border_color(cx.theme().border)
 					.on_drag_move(cx.listener(|this, e: &DragMoveEvent<EdgeDrag>, _, cx| {
 						if e.drag(cx).0 == "details-edge" {
 							let width = (e.bounds.right() - e.event.position.x).as_f32();

@@ -4,7 +4,6 @@ impl CatalogView {
 	pub(super) fn list(&mut self, cx: &mut Context<Self>) -> AnyElement {
 		let theme = cx.theme().clone();
 		let (_, current, descending) = self.effective();
-		let connected = self.installed.is_some();
 		let column = |sort: Sort, label: String, width: Option<f32>, right: bool| {
 			let arrow = (current == sort).then(|| {
 				Icon::new(if descending {
@@ -22,16 +21,14 @@ impl CatalogView {
 				.when(width.is_none(), |d| d.flex_1().min_w_0())
 				.when(right, |d| d.justify_end())
 				.when(current == sort, |d| d.text_color(theme.foreground))
-				.when(sort != Sort::Status || connected, |d| {
-					d.cursor_pointer()
-						.hover(|s| s.text_color(theme.foreground))
-						.on_click(cx.listener(move |this, _, _, cx| this.set_sort(sort, cx)))
-				})
+				.cursor_pointer()
+				.hover(|s| s.text_color(theme.foreground))
+				.on_click(cx.listener(move |this, _, _, cx| this.set_sort(sort, cx)))
 				.child(div().min_w_0().truncate().child(label))
 				.children(arrow)
 		};
 		let c = self.cols;
-		let header = column_header(cx)
+		let header = table_head(cx)
 			.child(div().w(px(COVER.0)).flex_shrink_0())
 			.child(column(Sort::Name, t!("lib.col_game").into(), None, false).min_w(px(NAME_MIN)))
 			.when(c[0], |h| {
@@ -42,7 +39,7 @@ impl CatalogView {
 					true,
 				))
 			})
-			.when(connected && c[1], |h| {
+			.when(c[1], |h| {
 				h.child(
 					div()
 						.w(px(INSTALLED_W))
@@ -81,24 +78,23 @@ impl CatalogView {
 					Sort::Status,
 					t!("lib.col_status").into(),
 					Some(STATUS_W),
-					true,
+					false,
 				))
 			});
+		let rows = uniform_list(
+			"catalog-rows",
+			self.rows.len(),
+			cx.processor(Self::list_rows),
+		);
 		v_flex()
 			.size_full()
-			.child(header)
-			.child(
-				with_scrollbar(
-					uniform_list(
-						"catalog-rows",
-						self.rows.len(),
-						cx.processor(Self::list_rows),
-					),
-					&self.list_scroll,
-				)
-				.flex_1()
-				.min_h_0(),
-			)
+			.child(framed_table(
+				header,
+				with_scrollbar(rows, &self.list_scroll).flex_1().min_h_0(),
+				self.rows.len(),
+				px(ROW_HEIGHT),
+				cx,
+			))
 			.into_any_element()
 	}
 
@@ -133,39 +129,32 @@ impl CatalogView {
 						.flex_shrink_0()
 						.text_right()
 						.text_sm()
-						.mono(cx)
 						.child(text)
 				};
 				let c = self.cols;
-				table_row(("game", pos), ROW_HEIGHT, &theme)
-					.when(selected, |r| r.bg(theme.list_active))
+				table_row(("game", pos), px(ROW_HEIGHT), selected, cx)
 					// An overlay, since a border of the row itself would shift the columns.
+					// It takes the place of the lines between the rows, and those have to go:
+					// a row paints its border over its children.
+					.when(favorite(pos) || favorite(pos.wrapping_sub(1)), |r| {
+						r.border_color(theme.transparent)
+					})
 					.when(favorite(pos), |r| {
-						let (joins_above, joins_below) =
-							(favorite(pos.wrapping_sub(1)), favorite(pos + 1));
+						let joins_above = favorite(pos.wrapping_sub(1));
+						let joins_below = favorite(pos + 1);
 						r.child(
 							div()
 								.absolute()
-								.top_0()
-								.bottom(px(-1.))
+								.top(px(-1.))
+								.bottom_0()
 								.left(px(4.))
 								.right(px(4.))
+								.border_t_1()
 								.border_l_1()
 								.border_r_1()
-								.when(!joins_above, |d| d.border_t_1().rounded_t(theme.radius))
+								.when(!joins_above, |d| d.rounded_t(theme.radius))
 								.when(!joins_below, |d| d.border_b_1().rounded_b(theme.radius))
-								.border_color(theme.warning)
-								.when(joins_below, |d| {
-									d.child(
-										div()
-											.absolute()
-											.left_0()
-											.right_0()
-											.bottom_0()
-											.h(px(1.))
-											.bg(theme.warning),
-									)
-								}),
+								.border_color(theme.warning),
 						)
 					})
 					.on_click(cx.listener(move |this, _, _, cx| this.toggle(index, cx)))
@@ -180,7 +169,6 @@ impl CatalogView {
 									.truncate()
 									.text_sm()
 									.text_color(theme.muted_foreground)
-									.mono(cx)
 									.child(game.release_name.clone()),
 							),
 					)
@@ -190,7 +178,7 @@ impl CatalogView {
 							VERSION_W,
 						))
 					})
-					.when(self.installed.is_some() && c[1], |r| {
+					.when(c[1], |r| {
 						r.child(
 							numbers(
 								installed_version
@@ -214,11 +202,10 @@ impl CatalogView {
 							h_flex()
 								.w(px(STATUS_W))
 								.flex_shrink_0()
-								.justify_end()
 								.children(status.and_then(|s| {
 									let tip =
 										self.installed.as_ref().and_then(|a| a.update_tip(game));
-									status_badge(("status-row", index), s, &theme, tip)
+									status_badge(("status-row", index), s, tip)
 								})),
 						)
 					})
@@ -236,7 +223,7 @@ impl CatalogView {
 		};
 		// gpui has no element width before layout; the window width minus the
 		// sidebar and the details panel is close enough for the column count.
-		let available = content_width(window, details) - 40.;
+		let available = content_width(window, details, cx) - 40.;
 		self.grid_columns = ((available + CARD_GAP) / (CARD_WIDTH + CARD_GAP)).max(1.) as usize;
 		let lines = self.rows.len().div_ceil(self.grid_columns);
 		let grid = uniform_list("catalog-grid", lines, cx.processor(Self::grid_lines));
@@ -305,13 +292,12 @@ impl CatalogView {
 										.flex_1()
 										.truncate()
 										.text_color(theme.muted_foreground)
-										.mono(cx)
 										.child(meta.join("  ")),
 								)
 								.children(status.and_then(|s| {
 									let tip =
 										self.installed.as_ref().and_then(|a| a.update_tip(game));
-									status_badge(("status-card", index), s, &theme, tip)
+									status_badge(("status-card", index), s, tip)
 								})),
 						)
 						.context_menu(self.menu(index))
@@ -418,14 +404,14 @@ pub(super) fn cover(catalog: &Catalog, game: &Game, size: (f32, f32), theme: &Th
 			.w(px(size.0))
 			.h(px(size.1))
 			.flex_shrink_0()
-			.rounded(px(4.))
+			.rounded(px(6.))
 			.object_fit(ObjectFit::Cover)
 			.into_any_element(),
 		None => div()
 			.w(px(size.0))
 			.h(px(size.1))
 			.flex_shrink_0()
-			.rounded(px(4.))
+			.rounded(px(6.))
 			.bg(theme.muted)
 			.border_1()
 			.border_color(theme.border)
@@ -447,26 +433,19 @@ pub(super) fn cover(catalog: &Catalog, game: &Game, size: (f32, f32), theme: &Th
 pub(super) fn status_badge(
 	id: impl Into<ElementId>,
 	status: GameStatus,
-	theme: &Theme,
 	tip: Option<String>,
 ) -> Option<AnyElement> {
-	let tag = status_tag(status, theme)?;
+	let tag = status_tag(status)?;
 	Some(match tip {
 		Some(tip) => with_tip(id, tag, tip),
 		None => tag.into_any_element(),
 	})
 }
 
-pub(super) fn status_tag(status: GameStatus, theme: &Theme) -> Option<impl IntoElement> {
+pub(super) fn status_tag(status: GameStatus) -> Option<Badge> {
 	match status {
 		GameStatus::NotInstalled => None,
-		GameStatus::Installed => Some(soft_tag(
-			theme.success,
-			t!("lib.status_installed").into_owned(),
-		)),
-		GameStatus::UpdateAvailable => Some(soft_tag(
-			theme.warning,
-			t!("lib.status_update").into_owned(),
-		)),
+		GameStatus::Installed => Some(Badge::new(Tone::Success, t!("lib.status_installed"))),
+		GameStatus::UpdateAvailable => Some(Badge::new(Tone::Accent, t!("lib.status_update"))),
 	}
 }

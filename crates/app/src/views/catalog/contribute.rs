@@ -15,15 +15,16 @@ impl CatalogView {
 		Some(
 			h_flex()
 				.mx_5()
-				.mb_2()
+				.mb_3()
 				.px_3()
 				.py_2()
 				.gap_3()
 				.rounded(theme.radius)
-				.bg(theme.info.opacity(0.12))
+				.bg(theme.muted)
 				.border_1()
-				.border_color(theme.info.opacity(0.4))
+				.border_color(theme.border)
 				.text_sm()
+				.child(dot(Tone::Accent, cx))
 				.child(div().flex_1().child(
 					t!("con.banner", n = count, device = installed.device_name).into_owned(),
 				))
@@ -118,7 +119,7 @@ impl CatalogView {
 									.child(candidate.package.clone()),
 							),
 					)
-					.child(div().text_sm().mono(cx).child(reason.into_owned()))
+					.child(div().text_sm().child(reason.into_owned()))
 					.child(actions)
 			});
 			let body = if this.candidates.is_empty() {

@@ -14,19 +14,28 @@ icon_assets!(
 		File,
 		FileSearch,
 		Gamepad2,
+		KeyRound,
 		LibraryBig,
 		MonitorSmartphone,
 		Network,
 		RectangleGoggles,
 		Scissors,
+		Trash,
 		Upload
 	]
 );
+
+/// Served by `AppAssets` next to the icons.
+pub const APP_ICON: &str = "quest-sideloader.svg";
 
 pub struct AppAssets;
 
 impl AssetSource for AppAssets {
 	fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+		if path == APP_ICON {
+			let svg = include_bytes!("../assets/app-icon/quest-sideloader.svg");
+			return Ok(Some(Cow::Borrowed(svg)));
+		}
 		match ExtraIcons.load(path)? {
 			Some(bytes) => Ok(Some(bytes)),
 			None => Assets.load(path),
@@ -61,6 +70,8 @@ pub enum AppIcon {
 	Cut,
 	Paste,
 	Network,
+	Key,
+	Trash,
 }
 
 impl AppIcon {
@@ -83,6 +94,8 @@ impl AppIcon {
 			Self::Cut => IconName::Scissors,
 			Self::Paste => IconName::ClipboardPaste,
 			Self::Network => IconName::Network,
+			Self::Key => IconName::KeyRound,
+			Self::Trash => IconName::Trash,
 		}
 	}
 }
