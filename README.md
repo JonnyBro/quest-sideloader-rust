@@ -13,7 +13,7 @@ Written in Rust with [gpui](https://gpui.rs) and
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/headset-light.png"><img src="docs/screenshots/headset-dark.png" alt="Installed apps on the headset"></picture>
 
-## What it can do
+## Features
 
 - Install APKs, folders and ZIPs: just drop them on the window.
 - Start, stop, update, back up and uninstall apps on the headset.
