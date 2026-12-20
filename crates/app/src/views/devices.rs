@@ -7,7 +7,9 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, Theme, h_flex, v_flex};
+use gpui_kit::component::{
+	ActiveTheme, Disableable, Icon, Sizable, StyledExt, Theme, h_flex, v_flex,
+};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use quest_sideloader_core::adb::{DeviceEntry, DeviceInfo, DeviceState};
@@ -16,8 +18,8 @@ use quest_sideloader_core::{
 };
 
 use crate::icons::AppIcon;
-use crate::theme::Mono;
-use crate::widgets::soft_tag;
+use jonny_rust_ui::badge::{Badge, Tone, dot};
+use jonny_rust_ui::page::PageHeader;
 
 pub enum DevicesEvent {
 	/// Work with this headset: the Headset tab, installs, the console.
@@ -101,16 +103,10 @@ impl DevicesView {
 		let empty = self.address.read(cx).value().trim().is_empty();
 		h_flex()
 			.gap_2()
-			.child(
-				div()
-					.w(px(220.))
-					.mono(cx)
-					.child(Input::new(&self.address).small()),
-			)
+			.child(div().w(rems(14.)).child(Input::new(&self.address)))
 			.child(
 				Button::new("connect-wifi")
 					.label(t!("dev.connect"))
-					.small()
 					.outline()
 					.disabled(empty)
 					.on_click(cx.listener(|this, _, _, cx| this.connect(cx))),
@@ -167,7 +163,7 @@ impl DevicesView {
 									.value(p * 100.)
 									.w(px(300.)),
 							)
-							.child(div().text_sm().mono(cx).child(format!("{:.0}%", p * 100.)))
+							.child(div().text_sm().child(format!("{:.0}%", p * 100.)))
 							.into_any_element(),
 						None => Spinner::new().small().into_any_element(),
 					})
@@ -177,7 +173,12 @@ impl DevicesView {
 		let serial = serial.to_owned();
 		v_flex()
 			.gap_3()
-			.child(div().text_xl().child(t!("fw.ui_title").into_owned()))
+			.child(
+				div()
+					.text_lg()
+					.font_semibold()
+					.child(t!("fw.ui_title").into_owned()),
+			)
 			.child(
 				div()
 					.text_color(theme.muted_foreground)
@@ -200,7 +201,7 @@ impl DevicesView {
 	/// The Headset tab shows this too.
 	pub fn help(&self, cx: &mut Context<Self>) -> AnyElement {
 		let theme = cx.theme().clone();
-		let title = |text: String| div().text_xl().child(text);
+		let title = |text: String| div().text_lg().font_semibold().child(text);
 		let text = |text: String| div().text_color(theme.muted_foreground).child(text);
 		let body = if self.adb_down() {
 			v_flex()
@@ -341,14 +342,14 @@ impl DevicesView {
 			.unwrap_or(&group[0]);
 		let selected = group.iter().any(is_selected);
 		let any_online = group.iter().any(online);
-		let dot = match primary.state {
-			DeviceState::Online => theme.success,
+		let tone = match primary.state {
+			DeviceState::Online => Tone::Success,
 			DeviceState::Unauthorized
 			| DeviceState::Authorizing
 			| DeviceState::Connecting
 			| DeviceState::Sideload
-			| DeviceState::Recovery => theme.warning,
-			_ => theme.danger,
+			| DeviceState::Recovery => Tone::Warning,
+			_ => Tone::Danger,
 		};
 		let hardware_serial = headset_id(&self.infos, &primary.serial).to_owned();
 
@@ -372,18 +373,14 @@ impl DevicesView {
 			} else {
 				"USB".to_owned()
 			};
-			let mut row = h_flex()
-				.gap_2()
-				.text_sm()
-				.child(div().mono(cx).child(label))
-				.child(
-					div()
-						.flex_1()
-						.text_color(theme.muted_foreground)
-						.child(state_label(&device.state)),
-				);
+			let mut row = h_flex().gap_2().text_sm().child(label).child(
+				div()
+					.flex_1()
+					.text_color(theme.muted_foreground)
+					.child(state_label(&device.state)),
+			);
 			if is_selected(device) {
-				row = row.child(soft_tag(theme.success, t!("dev.in_use").into_owned()));
+				row = row.child(Badge::new(Tone::Success, t!("dev.in_use")));
 			} else if online(device) {
 				let pick = device.serial.clone();
 				row = row.child(
@@ -428,7 +425,7 @@ impl DevicesView {
 					.child(Spinner::new().xsmall())
 					.child(t!("dev.reading").into_owned())
 					.into_any_element(),
-				Some(info) => info_grid(ix, info, &theme, cx).into_any_element(),
+				Some(info) => info_grid(ix, info, &theme).into_any_element(),
 			}
 		};
 
@@ -456,17 +453,16 @@ impl DevicesView {
 			.child(
 				h_flex()
 					.gap_3()
-					.child(div().size_2().flex_shrink_0().rounded_full().bg(dot))
+					.child(dot(tone, cx))
 					.child(
 						v_flex()
 							.flex_1()
 							.min_w_0()
-							.child(div().truncate().child(primary.display_name()))
+							.child(div().truncate().font_medium().child(primary.display_name()))
 							.child(
 								div()
 									.text_sm()
 									.text_color(theme.muted_foreground)
-									.mono(cx)
 									.child(hardware_serial),
 							),
 					)
@@ -478,7 +474,7 @@ impl DevicesView {
 	}
 }
 
-fn info_grid(ix: usize, info: &DeviceInfo, theme: &Theme, cx: &App) -> impl IntoElement {
+fn info_grid(ix: usize, info: &DeviceInfo, theme: &Theme) -> impl IntoElement {
 	let row = |label: String, value: AnyElement| {
 		h_flex()
 			.gap_4()
@@ -543,10 +539,7 @@ fn info_grid(ix: usize, info: &DeviceInfo, theme: &Theme, cx: &App) -> impl Into
 		))
 		.child(row(
 			t!("dev.android").into(),
-			div()
-				.mono(cx)
-				.child(info.android_version.clone())
-				.into_any_element(),
+			div().child(info.android_version.clone()).into_any_element(),
 		))
 		.child(row(
 			t!("dev.battery").into(),
@@ -599,50 +592,31 @@ pub fn state_hint(state: &DeviceState) -> Option<String> {
 impl Render for DevicesView {
 	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let theme = cx.theme().clone();
-		let adb = match &self.adb {
-			None | Some(AdbStatus::Starting) => h_flex()
-				.gap_2()
-				.child(Spinner::new().xsmall())
-				.child(t!("dev.starting").into_owned())
-				.into_any_element(),
-			Some(AdbStatus::Running { version }) => div()
-				.text_color(theme.muted_foreground)
-				.child(t!("dev.running", version = version).into_owned())
-				.into_any_element(),
-			Some(AdbStatus::Unavailable(e) | AdbStatus::Missing(e)) => div()
-				.text_color(theme.danger)
-				.truncate()
-				.child(t!("dev.unavailable", error = e).into_owned())
-				.into_any_element(),
-		};
-		let header = h_flex()
-			.px_5()
-			.pt_4()
-			.pb_3()
-			.gap_4()
-			.border_b_1()
-			.border_color(theme.border)
-			.child(
-				div()
-					.text_xl()
-					.flex_shrink_0()
-					.child(t!("tab.devices").into_owned()),
-			)
-			.child(div().flex_1().min_w_0().text_sm().child(adb))
-			// With no devices the help card below has the same form.
-			.when(!self.devices.is_empty(), |header| {
-				header.child(
-					h_flex()
-						.flex_shrink_0()
-						.gap_2()
-						.child(
-							div()
-								.text_color(theme.muted_foreground)
-								.child(t!("dev.wifi").into_owned()),
-						)
-						.child(self.wifi_form(cx)),
-				)
-			});
+		let mut header = PageHeader::new(t!("tab.devices"));
+		let mut problem = None;
+		match &self.adb {
+			None | Some(AdbStatus::Starting) => header = header.subtitle(t!("dev.starting")),
+			Some(AdbStatus::Running { version }) => {
+				header = header.subtitle(t!("dev.running", version = version));
+			}
+			Some(AdbStatus::Unavailable(e) | AdbStatus::Missing(e)) => {
+				problem = Some(t!("dev.unavailable", error = e).into_owned());
+			}
+		}
+		// With no devices the help card below has the same form.
+		if !self.devices.is_empty() {
+			header = header.action(
+				h_flex()
+					.gap_2()
+					.child(
+						div()
+							.text_sm()
+							.text_color(theme.muted_foreground)
+							.child(t!("dev.wifi").into_owned()),
+					)
+					.child(self.wifi_form(cx)),
+			);
+		}
 		let body = if self.devices.is_empty() {
 			self.help(cx)
 		} else {
@@ -655,12 +629,27 @@ impl Render for DevicesView {
 			div()
 				.size_full()
 				.overflow_y_scrollbar()
-				.child(v_flex().p_5().gap_3().max_w(px(900.)).children(cards))
+				.child(
+					v_flex()
+						.px_5()
+						.pb_5()
+						.gap_3()
+						.max_w(px(900.))
+						.children(cards),
+				)
 				.into_any_element()
 		};
 		v_flex()
 			.size_full()
 			.child(header)
+			.children(problem.map(|text| {
+				div()
+					.px_5()
+					.pb_3()
+					.text_sm()
+					.text_color(theme.danger)
+					.child(text)
+			}))
 			.child(div().flex_1().min_h_0().child(body))
 	}
 }

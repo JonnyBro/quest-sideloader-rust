@@ -9,9 +9,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 #[cfg(target_os = "linux")]
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{
-	ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable, WindowExt, h_flex, v_flex,
+	ActiveTheme, Disableable, Icon, IconName, Sizable, StyledExt, WindowExt, h_flex, v_flex,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -22,52 +21,48 @@ use quest_sideloader_core::{AppPaths, Command, Engine, Settings};
 
 use crate::dialogs::mirror::{self, MirrorForm};
 use crate::icons::AppIcon;
-use crate::theme::Mono;
-use crate::widgets::{column_header, table_row};
+use jonny_rust_ui::appearance::AppearanceSettings;
+use jonny_rust_ui::settings::{Section, Setting, SettingsPage, segments};
+use jonny_rust_ui::table::{table_frame, table_head, table_row};
+use jonny_rust_ui::theme::{Appearance, Mode, Mono};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Category {
-	Appearance,
+	Look,
 	Downloads,
 	Network,
 	Mirrors,
 	Tools,
 	Keys,
+	App,
 }
 
 impl Category {
-	const ALL: [Category; 6] = [
-		Category::Appearance,
+	const ALL: [Category; 7] = [
+		Category::Look,
 		Category::Downloads,
 		Category::Network,
 		Category::Mirrors,
 		Category::Tools,
 		Category::Keys,
+		Category::App,
 	];
 
-	fn label(self) -> String {
+	fn section(self) -> Section {
 		match self {
-			Category::Appearance => t!("set.cat_appearance"),
-			Category::Downloads => t!("set.cat_downloads"),
-			Category::Network => t!("set.cat_network"),
-			Category::Mirrors => t!("mir.heading"),
-			Category::Tools => t!("set.cat_tools"),
-			Category::Keys => t!("set.cat_keys"),
-		}
-		.into_owned()
-	}
-
-	fn icon(self) -> Icon {
-		match self {
-			Category::Appearance => Icon::new(IconName::Palette),
-			Category::Downloads => Icon::from(AppIcon::Downloads),
-			Category::Network => Icon::from(AppIcon::Network),
-			Category::Mirrors => Icon::new(IconName::Globe),
-			Category::Tools => Icon::from(AppIcon::Console),
-			Category::Keys => Icon::new(IconName::Asterisk),
+			Category::Look => Section::look(),
+			Category::Downloads => Section::new(AppIcon::Downloads, t!("set.cat_downloads")),
+			Category::Network => Section::new(AppIcon::Network, t!("set.cat_network")),
+			Category::Mirrors => Section::new(IconName::Globe, t!("mir.heading")),
+			Category::Tools => Section::new(AppIcon::Console, t!("set.cat_tools")),
+			Category::Keys => Section::new(AppIcon::Key, t!("set.cat_keys")),
+			Category::App => Section::app(),
 		}
 	}
 }
+
+/// Names stay in their own language.
+const LANGUAGES: &[(&str, &str)] = &[("en", "English"), ("ru", "Русский"), ("uk", "Українська")];
 
 pub enum SettingsEvent {
 	Checkup,
@@ -191,7 +186,7 @@ impl SettingsView {
 			saved: settings,
 			saving: false,
 			announce: false,
-			category: Category::Appearance,
+			category: Category::Look,
 			downloads_dir,
 			adb_path,
 			rclone_path,
@@ -312,126 +307,32 @@ impl SettingsView {
 		self.engine.send(Command::SaveSettings(settings));
 	}
 
-	fn set_theme(&mut self, theme: Theme, window: &mut Window, cx: &mut Context<Self>) {
-		self.save_now(|s| s.theme = theme);
-		crate::theme::apply(&self.draft, window, cx);
+	/// `AppearanceSettings` has already applied it.
+	fn set_appearance(&mut self, next: &Appearance, cx: &mut Context<Self>) {
+		self.save_now(|s| {
+			s.theme = match next.mode {
+				Mode::System => Theme::System,
+				Mode::Dark => Theme::Dark,
+				Mode::Light => Theme::Light,
+			};
+			s.dark_scheme.clone_from(&next.dark_scheme);
+			s.light_scheme.clone_from(&next.light_scheme);
+		});
 		cx.notify();
 	}
 
-	fn set_scheme(
+	fn set_language(
 		&mut self,
-		dark: bool,
-		name: String,
+		code: Option<&'static str>,
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) {
-		// Picking a scheme also picks its mode; "System" stays until a scheme is clicked.
-		self.save_now(|s| {
-			if dark {
-				s.dark_scheme = name.clone();
-				s.theme = Theme::Dark;
-			} else {
-				s.light_scheme = name.clone();
-				s.theme = Theme::Light;
-			}
-		});
-		crate::theme::apply(&self.draft, window, cx);
-		cx.notify();
-	}
-
-	fn scheme_picker(&self, dark: bool, cx: &mut Context<Self>) -> AnyElement {
-		let theme = cx.theme().clone();
-		let (current, default) = if dark {
-			(&self.draft.dark_scheme, crate::theme::DEFAULT_DARK)
-		} else {
-			(&self.draft.light_scheme, crate::theme::DEFAULT_LIGHT)
+		let language = match code {
+			Some("en") => Language::English,
+			Some("ru") => Language::Russian,
+			Some("uk") => Language::Ukrainian,
+			_ => Language::System,
 		};
-		let current = if current.is_empty() {
-			default
-		} else {
-			current.as_str()
-		};
-		let cards = crate::theme::schemes()
-			.iter()
-			.filter(|s| s.dark == dark)
-			.enumerate()
-			.map(|(ix, scheme)| {
-				let selected = scheme.name == current;
-				// The scheme of the other mode is remembered, shown fainter.
-				let in_use = selected
-					&& match self.draft.theme {
-						Theme::System => true,
-						Theme::Dark => dark,
-						Theme::Light => !dark,
-					};
-				let label = if scheme.name == default {
-					t!("set.scheme_default").into_owned()
-				} else {
-					scheme.name.clone()
-				};
-				let name = scheme.name.clone();
-				let line = |width: f32| {
-					div()
-						.h(px(4.))
-						.w(px(width))
-						.rounded_full()
-						.bg(scheme.foreground.opacity(0.6))
-				};
-				v_flex()
-					.id((if dark { "dark-scheme" } else { "light-scheme" }, ix))
-					.w(px(150.))
-					.gap_1()
-					.p_1()
-					.rounded(theme.radius_lg)
-					.border_2()
-					.border_color(if in_use {
-						theme.primary
-					} else if selected {
-						theme.muted_foreground.opacity(0.4)
-					} else {
-						theme.transparent
-					})
-					.cursor_pointer()
-					.hover(|s| s.bg(theme.list_hover))
-					.on_click(cx.listener(move |this, _, window, cx| {
-						this.set_scheme(dark, name.clone(), window, cx)
-					}))
-					.child(
-						h_flex()
-							.h(px(64.))
-							.rounded(theme.radius)
-							.overflow_hidden()
-							.border_1()
-							.border_color(theme.border)
-							.bg(scheme.background)
-							.child(div().w(px(36.)).h_full().bg(scheme.surface))
-							.child(
-								v_flex()
-									.flex_1()
-									.p_2()
-									.gap_1p5()
-									.child(line(70.))
-									.child(line(50.))
-									.child(
-										div()
-											.mt_1()
-											.h(px(12.))
-											.w(px(40.))
-											.rounded(px(3.))
-											.bg(scheme.accent),
-									),
-							),
-					)
-					.child(div().px_1().text_sm().truncate().child(label))
-			});
-		h_flex()
-			.gap_2()
-			.flex_wrap()
-			.children(cards)
-			.into_any_element()
-	}
-
-	fn set_language(&mut self, language: Language, window: &mut Window, cx: &mut Context<Self>) {
 		self.save_now(|s| s.language = language);
 		crate::apply_language(language);
 		window.refresh();
@@ -480,109 +381,21 @@ impl SettingsView {
 		.detach();
 	}
 
-	fn scale_control(&self, cx: &mut Context<Self>) -> AnyElement {
-		let scale = crate::theme::scale(cx);
-		let step = |id: &'static str, label: &'static str, delta: f32, enabled: bool| {
-			Button::new(id)
-				.label(label)
-				.small()
-				.outline()
-				.disabled(!enabled)
-				.on_click(move |_, window, cx| {
-					crate::theme::set_scale(crate::theme::scale(cx) + delta, window, cx)
-				})
+	fn look(&self, cx: &mut Context<Self>) -> AppearanceSettings {
+		let language = match self.draft.language {
+			Language::System => None,
+			Language::English => Some("en"),
+			Language::Russian => Some("ru"),
+			Language::Ukrainian => Some("uk"),
 		};
-		v_flex()
-			.gap_1()
-			.child(
-				h_flex()
-					.gap_2()
-					.child(step(
-						"scale-down",
-						"-",
-						-0.1,
-						scale > crate::theme::SCALE_MIN,
-					))
-					.child(
-						div()
-							.w(px(56.))
-							.text_center()
-							.mono(cx)
-							.child(format!("{:.0}%", scale * 100.)),
-					)
-					.child(step("scale-up", "+", 0.1, scale < crate::theme::SCALE_MAX))
-					.child(
-						Button::new("scale-reset")
-							.label(t!("set.scale_reset"))
-							.small()
-							.outline()
-							.disabled((scale - 1.).abs() < f32::EPSILON)
-							.on_click(|_, window, cx| crate::theme::set_scale(1., window, cx)),
-					),
-			)
-			.into_any_element()
-	}
-
-	fn appearance(&self, cx: &mut Context<Self>) -> impl IntoElement {
-		let choice = |id: &'static str, label: String, selected: bool| {
-			Button::new(id)
-				.label(label)
-				.small()
-				.outline()
-				.selected(selected)
-		};
-		let theme = self.draft.theme;
-		let language = self.draft.language;
-		v_flex()
-			.gap_4()
-			.child(hint(t!("set.instant_hint").into(), cx))
-			.child(field(
-				t!("set.language").into(),
-				h_flex().gap_1().children(
-					[
-						(
-							"lang-system",
-							Language::System,
-							t!("set.language_system").into_owned(),
-						),
-						// Language names stay in their own language.
-						("lang-en", Language::English, "English".to_owned()),
-						("lang-ru", Language::Russian, "Русский".to_owned()),
-						("lang-uk", Language::Ukrainian, "Українська".to_owned()),
-					]
-					.into_iter()
-					.map(|(id, value, label)| {
-						choice(id, label, language == value).on_click(cx.listener(
-							move |this, _, window, cx| this.set_language(value, window, cx),
-						))
-					}),
-				),
-				cx,
-			))
-			.child(field(t!("set.scale").into(), self.scale_control(cx), cx))
-			.child(field(
-				t!("set.theme").into(),
-				h_flex().gap_1().children(
-					[("theme-system", Theme::System, t!("set.theme_system"))]
-						.into_iter()
-						.map(|(id, value, label)| {
-							choice(id, label.into_owned(), theme == value).on_click(cx.listener(
-								move |this, _, window, cx| this.set_theme(value, window, cx),
-							))
-						}),
-				),
-				cx,
-			))
-			.child(field(
-				t!("set.dark_scheme").into(),
-				self.scheme_picker(true, cx),
-				cx,
-			))
-			.child(field(
-				t!("set.light_scheme").into(),
-				self.scheme_picker(false, cx),
-				cx,
-			))
+		let view = cx.entity().downgrade();
+		let for_language = view.clone();
+		AppearanceSettings::new(crate::appearance(&self.draft), move |next, _, cx| {
+			let _ = view.update(cx, |this, cx| this.set_appearance(next, cx));
+		})
+		.languages(language, LANGUAGES, move |code, window, cx| {
+			let _ = for_language.update(cx, |this, cx| this.set_language(code, window, cx));
+		})
 	}
 
 	#[cfg(target_os = "linux")]
@@ -613,7 +426,6 @@ impl SettingsView {
 			.gap_2()
 			.child(
 				Button::new("desktop-install")
-					.small()
 					.outline()
 					.label(if installed {
 						t!("set.desktop_update")
@@ -625,7 +437,6 @@ impl SettingsView {
 			.when(installed, |this| {
 				this.child(
 					Button::new("desktop-remove")
-						.small()
 						.ghost()
 						.label(t!("set.desktop_remove"))
 						.on_click(cx.listener(run(false))),
@@ -639,8 +450,24 @@ impl SettingsView {
 		div().into_any_element()
 	}
 
+	/// What picking a segment changes in the draft.
+	fn choose(
+		&self,
+		cx: &mut Context<Self>,
+		change: impl Fn(&mut Settings, usize) + 'static,
+	) -> impl Fn(usize, &mut Window, &mut App) + 'static {
+		let view = cx.entity().downgrade();
+		move |ix, _, cx| {
+			let _ = view.update(cx, |this, cx| {
+				change(&mut this.draft, ix);
+				cx.notify();
+			});
+		}
+	}
+
 	fn downloads(&self, cx: &mut Context<Self>) -> impl IntoElement {
 		let parallel = self.draft.max_concurrent_downloads;
+		const UNITS: [SpeedUnit; 2] = [SpeedUnit::KB, SpeedUnit::MB];
 		let unit = self.draft.download_limit.unit;
 		let unlimited = self.draft.download_limit.value == 0;
 		let downloads_dir = self.downloads_dir.clone();
@@ -650,15 +477,10 @@ impl SettingsView {
 				t!("set.downloads_folder").into(),
 				h_flex()
 					.gap_2()
-					.child(
-						div()
-							.flex_1()
-							.child(Input::new(&self.downloads_dir).small()),
-					)
+					.child(div().flex_1().child(Input::new(&self.downloads_dir)))
 					.child(
 						Button::new("browse-downloads")
 							.label(t!("common.browse"))
-							.small()
 							.outline()
 							.on_click(cx.listener(move |this, _, window, cx| {
 								this.pick_path(downloads_dir.clone(), true, window, cx)
@@ -667,7 +489,6 @@ impl SettingsView {
 					.child(
 						Button::new("default-downloads")
 							.label(t!("set.default"))
-							.small()
 							.outline()
 							.on_click(cx.listener(|this, _, window, cx| {
 								let text = this.default_downloads.display().to_string();
@@ -675,7 +496,6 @@ impl SettingsView {
 									.update(cx, |input, cx| input.set_value(text, window, cx));
 							})),
 					),
-				cx,
 			))
 			.child(field(
 				t!("set.after_installing").into(),
@@ -686,7 +506,6 @@ impl SettingsView {
 						this.draft.keep_downloads = *checked;
 						cx.notify();
 					})),
-				cx,
 			))
 			.child(field(
 				t!("set.before_updating").into(),
@@ -697,82 +516,30 @@ impl SettingsView {
 						this.draft.backup_before_update = *checked;
 						cx.notify();
 					})),
-				cx,
 			))
-			.child(field(
-				t!("set.held_updates").into(),
-				self.held_updates(cx),
-				cx,
-			))
-			.child(field(
-				t!("set.notifications").into(),
-				Checkbox::new("notifications")
-					.label(t!("set.notify").into_owned())
-					.checked(self.draft.notifications)
-					.on_click(cx.listener(|this, checked: &bool, _, cx| {
-						this.draft.notifications = *checked;
-						cx.notify();
-					})),
-				cx,
-			))
-			.child(field(
-				t!("set.app_updates").into(),
-				Checkbox::new("check-app-updates")
-					.label(t!("set.check_app_updates").into_owned())
-					.checked(self.draft.check_app_updates)
-					.on_click(cx.listener(|this, checked: &bool, _, cx| {
-						this.draft.check_app_updates = *checked;
-						cx.notify();
-					})),
-				cx,
-			))
-			.when(cfg!(target_os = "linux"), |this| {
-				this.child(field(
-					t!("set.desktop").into(),
-					v_flex()
-						.gap_1()
-						.child(self.desktop_buttons(cx))
-						.child(hint(t!("set.desktop_hint").into(), cx)),
-					cx,
-				))
-			})
+			.child(field(t!("set.held_updates").into(), self.held_updates(cx)))
 			.child(field(
 				t!("set.parallel").into(),
-				h_flex()
-					.gap_1()
-					.children((1..=MAX_CONCURRENT_DOWNLOADS).map(|n| {
-						Button::new(("parallel", n as usize))
-							.label(n.to_string())
-							.small()
-							.outline()
-							.selected(parallel == n)
-							.on_click(cx.listener(move |this, _, _, cx| {
-								this.draft.max_concurrent_downloads = n;
-								cx.notify();
-							}))
-					})),
-				cx,
+				segments(
+					"parallel",
+					(1..=MAX_CONCURRENT_DOWNLOADS).map(|n| n.to_string()),
+					usize::from(parallel.saturating_sub(1)),
+					self.choose(cx, |draft, ix| {
+						draft.max_concurrent_downloads = ix as u8 + 1
+					}),
+				),
 			))
 			.child(field(
 				t!("set.speed_limit").into(),
 				h_flex()
 					.gap_2()
-					.child(div().w(px(120.)).child(Input::new(&self.speed).small()))
-					.child(
-						h_flex()
-							.gap_1()
-							.children([SpeedUnit::KB, SpeedUnit::MB].map(|value| {
-								Button::new(value.label())
-									.label(value.label())
-									.small()
-									.outline()
-									.selected(unit == value)
-									.on_click(cx.listener(move |this, _, _, cx| {
-										this.draft.download_limit.unit = value;
-										cx.notify();
-									}))
-							})),
-					)
+					.child(div().w(px(120.)).child(Input::new(&self.speed)))
+					.child(segments(
+						"speed-unit",
+						UNITS.map(SpeedUnit::label),
+						UNITS.iter().position(|u| *u == unit).unwrap_or(0),
+						self.choose(cx, |draft, ix| draft.download_limit.unit = UNITS[ix]),
+					))
 					.child(
 						div()
 							.text_sm()
@@ -786,11 +553,45 @@ impl SettingsView {
 								.into_owned(),
 							),
 					),
-				cx,
 			))
 	}
 
+	fn app(&self, cx: &mut Context<Self>) -> impl IntoElement {
+		v_flex()
+			.gap_4()
+			.child(field(
+				t!("set.notifications").into(),
+				Checkbox::new("notifications")
+					.label(t!("set.notify").into_owned())
+					.checked(self.draft.notifications)
+					.on_click(cx.listener(|this, checked: &bool, _, cx| {
+						this.draft.notifications = *checked;
+						cx.notify();
+					})),
+			))
+			.child(field(
+				t!("set.app_updates").into(),
+				Checkbox::new("check-app-updates")
+					.label(t!("set.check_app_updates").into_owned())
+					.checked(self.draft.check_app_updates)
+					.on_click(cx.listener(|this, checked: &bool, _, cx| {
+						this.draft.check_app_updates = *checked;
+						cx.notify();
+					})),
+			))
+			.when(cfg!(target_os = "linux"), |this| {
+				this.child(field(
+					t!("set.desktop").into(),
+					v_flex()
+						.gap_1()
+						.child(self.desktop_buttons(cx))
+						.child(hint(t!("set.desktop_hint").into(), cx)),
+				))
+			})
+	}
+
 	fn network(&self, cx: &mut Context<Self>) -> impl IntoElement {
+		const KINDS: [ProxyKind; 3] = [ProxyKind::System, ProxyKind::Http, ProxyKind::Socks5];
 		let kind = self.draft.proxy.kind;
 		let error = self.draft.proxy.url(true).err();
 		v_flex()
@@ -798,26 +599,12 @@ impl SettingsView {
 			.child(hint(t!("set.proxy_intro").into(), cx))
 			.child(field(
 				t!("set.proxy").into(),
-				h_flex().gap_1().children(
-					[
-						("proxy-system", ProxyKind::System, t!("set.proxy_system")),
-						("proxy-http", ProxyKind::Http, "HTTP".into()),
-						("proxy-socks5", ProxyKind::Socks5, "SOCKS5".into()),
-					]
-					.into_iter()
-					.map(|(id, value, label)| {
-						Button::new(id)
-							.label(label.into_owned())
-							.small()
-							.outline()
-							.selected(kind == value)
-							.on_click(cx.listener(move |this, _, _, cx| {
-								this.draft.proxy.kind = value;
-								cx.notify();
-							}))
-					}),
+				segments(
+					"proxy-kind",
+					[t!("set.proxy_system"), "HTTP".into(), "SOCKS5".into()],
+					KINDS.iter().position(|k| *k == kind).unwrap_or(0),
+					self.choose(cx, |draft, ix| draft.proxy.kind = KINDS[ix]),
 				),
-				cx,
 			))
 			.when(kind == ProxyKind::System, |d| {
 				d.child(hint(t!("set.proxy_system_hint").into(), cx))
@@ -830,27 +617,20 @@ impl SettingsView {
 						.child(
 							h_flex()
 								.gap_2()
-								.child(div().flex_1().child(Input::new(&self.proxy_host).small()))
-								.child(
-									div()
-										.w(px(100.))
-										.child(Input::new(&self.proxy_port).small()),
-								),
+								.child(div().flex_1().child(Input::new(&self.proxy_host)))
+								.child(div().w(px(100.)).child(Input::new(&self.proxy_port))),
 						)
 						.when_some(error, |d, error| {
 							d.child(div().text_sm().text_color(cx.theme().danger).child(error))
 						}),
-					cx,
 				))
 				.child(field(
 					t!("set.proxy_username").into(),
-					Input::new(&self.proxy_username).small(),
-					cx,
+					Input::new(&self.proxy_username),
 				))
 				.child(field(
 					t!("set.proxy_password").into(),
-					Input::new(&self.proxy_password).small().mask_toggle(),
-					cx,
+					Input::new(&self.proxy_password).mask_toggle(),
 				))
 				.child(hint(t!("set.proxy_scope").into(), cx))
 			})
@@ -863,8 +643,7 @@ impl SettingsView {
 			return hint(t!("set.held_none").into(), cx).into_any_element();
 		}
 		let theme = cx.theme().clone();
-		let header = column_header(cx)
-			.px_3()
+		let header = table_head(cx)
 			.child(
 				div()
 					.w(px(200.))
@@ -878,10 +657,8 @@ impl SettingsView {
 				Some(name) => div().child(name.clone()),
 				None => div().text_color(theme.muted_foreground).child("-"),
 			};
-			table_row(("held-row", ix), 32., &theme)
-				.px_3()
+			table_row(("held-row", ix), px(36.), false, cx)
 				.text_sm()
-				.when(ix + 1 == packages.len(), |row| row.border_b_0())
 				.child(name.w(px(200.)).flex_shrink_0().truncate())
 				.child(
 					div()
@@ -894,7 +671,7 @@ impl SettingsView {
 				)
 				.child(
 					Button::new(("unhold", ix))
-						.icon(Icon::new(IconName::Delete))
+						.icon(Icon::from(AppIcon::Trash))
 						.xsmall()
 						.ghost()
 						.tooltip(t!("set.held_remove"))
@@ -922,15 +699,7 @@ impl SettingsView {
 		v_flex()
 			.gap_2()
 			.child(hint(t!("set.held_intro").into(), cx))
-			.child(
-				v_flex()
-					.border_1()
-					.border_color(theme.border)
-					.rounded(px(6.))
-					.overflow_hidden()
-					.child(header)
-					.children(rows),
-			)
+			.child(table_frame(cx).m_0().child(header).children(rows))
 			.into_any_element()
 	}
 
@@ -967,20 +736,19 @@ impl SettingsView {
 						.border_color(theme.primary)
 						.when(is_active, |d| d.bg(theme.primary)),
 				)
-				.child(div().child(m.name.clone()))
+				.child(div().font_medium().child(m.name.clone()))
 				.child(
 					div()
 						.flex_1()
 						.min_w_0()
 						.truncate()
 						.text_sm()
-						.mono(cx)
 						.text_color(theme.muted_foreground)
 						.child(mirror::describe(m)),
 				)
 				.child(
 					Button::new(("remove-mirror", ix))
-						.icon(Icon::new(IconName::Delete))
+						.icon(Icon::from(AppIcon::Trash))
 						.ghost()
 						.xsmall()
 						.tooltip(t!("mir.remove"))
@@ -1005,7 +773,6 @@ impl SettingsView {
 					Button::new("add-mirror")
 						.label(t!("mir.add_mirror"))
 						.icon(Icon::new(IconName::Plus))
-						.small()
 						.outline()
 						.on_click(move |_, window, cx| {
 							let view = view.clone();
@@ -1034,11 +801,10 @@ impl SettingsView {
 			let (browse, clear) = (input.clone(), input.clone());
 			h_flex()
 				.gap_2()
-				.child(div().flex_1().child(Input::new(input).small()))
+				.child(div().flex_1().child(Input::new(input)))
 				.child(
 					Button::new(SharedString::from(format!("{id}-browse")))
 						.label(t!("common.browse"))
-						.small()
 						.outline()
 						.on_click(cx.listener(move |this, _, window, cx| {
 							this.pick_path(browse.clone(), false, window, cx)
@@ -1047,7 +813,6 @@ impl SettingsView {
 				.child(
 					Button::new(SharedString::from(format!("{id}-path")))
 						.label(t!("set.use_path"))
-						.small()
 						.outline()
 						.on_click(cx.listener(move |_, _, window, cx| {
 							clear.update(cx, |input, cx| input.set_value("", window, cx));
@@ -1059,12 +824,10 @@ impl SettingsView {
 			.child(field(
 				t!("set.adb_binary").into(),
 				binary("adb", &self.adb_path, cx),
-				cx,
 			))
 			.child(field(
 				t!("set.rclone_binary").into(),
 				binary("rclone", &self.rclone_path, cx),
-				cx,
 			))
 			.child(field(
 				t!("set.root").into(),
@@ -1081,7 +844,6 @@ impl SettingsView {
 							})),
 					)
 					.child(hint(t!("set.use_root_hint").into(), cx)),
-				cx,
 			))
 			.child(field(
 				t!("chk.button").into(),
@@ -1091,12 +853,10 @@ impl SettingsView {
 					.child(
 						Button::new("checkup")
 							.label(t!("chk.button"))
-							.small()
 							.outline()
 							.on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::Checkup))),
 					)
 					.child(hint(t!("chk.hint").into(), cx)),
-				cx,
 			))
 	}
 
@@ -1152,7 +912,7 @@ impl SettingsView {
 				})
 				.child(
 					Button::new(("delete-key", ix))
-						.icon(Icon::new(IconName::Delete))
+						.icon(Icon::from(AppIcon::Trash))
 						.xsmall()
 						.ghost()
 						.tooltip(t!("keys.delete"))
@@ -1171,7 +931,6 @@ impl SettingsView {
 				h_flex().child(
 					Button::new("import-key")
 						.label(t!("keys.import"))
-						.small()
 						.outline()
 						.on_click(cx.listener(|this, _, window, cx| this.import_key(window, cx))),
 				),
@@ -1257,95 +1016,68 @@ impl SettingsView {
 	}
 
 	fn save_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-		let theme = cx.theme();
 		let can_save = !self.saving
 			&& !self.draft.downloads_dir.as_os_str().is_empty()
 			&& self.draft.proxy.url(true).is_ok();
 		h_flex()
-			.px_6()
-			.py_3()
-			.gap_3()
-			.border_t_1()
-			.border_color(theme.border)
-			.bg(theme.muted)
+			.gap_2()
 			.child(
-				div()
-					.flex_1()
-					.text_color(theme.muted_foreground)
-					.child(t!("set.unsaved").into_owned()),
+				Button::new("save")
+					.label(t!("set.save"))
+					.primary()
+					.loading(self.saving)
+					.disabled(!can_save)
+					.on_click(cx.listener(|this, _, _, cx| this.save(cx))),
 			)
 			.child(
 				Button::new("revert")
 					.label(t!("set.revert"))
-					.small()
 					.outline()
 					.disabled(self.saving)
 					.on_click(cx.listener(|this, _, window, cx| this.revert(window, cx))),
 			)
 			.child(
-				Button::new("save")
-					.label(t!("set.save"))
-					.small()
-					.primary()
-					.loading(self.saving)
-					.disabled(!can_save)
-					.on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+				div()
+					.pl_2()
+					.text_sm()
+					.text_color(cx.theme().muted_foreground)
+					.child(t!("set.unsaved").into_owned()),
 			)
 	}
 }
 
 impl Render for SettingsView {
 	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-		let theme = cx.theme().clone();
-		let nav = v_flex()
-			.w(px(220.))
-			.flex_shrink_0()
-			.h_full()
-			.p_3()
-			.gap_1()
-			.border_r_1()
-			.border_color(theme.border)
-			.children(Category::ALL.into_iter().enumerate().map(|(ix, category)| {
-				Button::new(("category", ix))
-					.icon(category.icon())
-					.label(category.label())
-					.ghost()
-					.w_full()
-					.justify_start()
-					.selected(self.category == category)
-					.on_click(cx.listener(move |this, _, _, cx| {
-						this.category = category;
-						cx.notify();
-					}))
-			}));
-		let body = match self.category {
-			Category::Appearance => self.appearance(cx).into_any_element(),
+		let content = match self.category {
+			Category::Look => self.look(cx).into_any_element(),
 			Category::Downloads => self.downloads(cx).into_any_element(),
 			Category::Network => self.network(cx).into_any_element(),
 			Category::Mirrors => self.mirrors(cx).into_any_element(),
 			Category::Tools => self.tools(cx).into_any_element(),
 			Category::Keys => self.keys(cx).into_any_element(),
+			Category::App => self.app(cx).into_any_element(),
 		};
-		h_flex().size_full().child(nav).child(
-			v_flex()
-				.flex_1()
-				.min_w_0()
-				.h_full()
-				.child(
-					div().flex_1().overflow_y_scrollbar().child(
-						v_flex()
-							.max_w(px(820.))
-							.px_6()
-							.py_5()
-							.gap_5()
-							.child(div().text_xl().child(self.category.label()))
-							.child(body),
-					),
-				)
-				.when(self.is_dirty() || self.saving, |d| {
-					d.child(self.save_bar(cx))
-				}),
-		)
+		let active = Category::ALL
+			.iter()
+			.position(|c| *c == self.category)
+			.unwrap_or(0);
+		let view = cx.entity().downgrade();
+		let page = SettingsPage::new(
+			Category::ALL.map(Category::section),
+			active,
+			content,
+			move |ix, _, cx| {
+				let _ = view.update(cx, |this, cx| {
+					this.category = Category::ALL[ix];
+					cx.notify();
+				});
+			},
+		);
+		if self.is_dirty() || self.saving {
+			page.footer(self.save_bar(cx))
+		} else {
+			page
+		}
 	}
 }
 
@@ -1354,19 +1086,8 @@ fn optional_path(text: &str) -> Option<PathBuf> {
 	(!trimmed.is_empty()).then(|| trimmed.into())
 }
 
-fn field(label: String, control: impl IntoElement, cx: &App) -> impl IntoElement {
-	h_flex()
-		.gap_4()
-		.items_start()
-		.child(
-			div()
-				.w(px(200.))
-				.pt_1()
-				.flex_shrink_0()
-				.text_color(cx.theme().muted_foreground)
-				.child(label),
-		)
-		.child(div().flex_1().min_w_0().child(control))
+fn field(label: String, control: impl IntoElement) -> impl IntoElement {
+	Setting::new(label, control)
 }
 
 fn hint(text: String, cx: &App) -> impl IntoElement {

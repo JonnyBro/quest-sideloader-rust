@@ -14,11 +14,6 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::sidebar::{
-	Sidebar, SidebarCollapsible, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu,
-	SidebarMenuItem,
-};
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
 	ActiveTheme, Icon, IconName, Selectable, Sizable, WindowExt, h_flex, v_flex,
@@ -42,7 +37,6 @@ use crate::dialogs::{review, tools, welcome};
 use crate::icons::AppIcon;
 use crate::logbuf::highlight::{LevelColors, LogHighlighter, SharedColors};
 use crate::logbuf::{Level as LogLevel, LogBuffer, level_of};
-use crate::theme::Mono;
 use crate::ui_state::{SavedBounds, UiState};
 use crate::views::catalog::{CatalogView, Installed};
 use crate::views::console::ConsoleView;
@@ -53,6 +47,8 @@ use crate::views::inspector::InspectorView;
 use crate::views::rename::RenameView;
 use crate::views::settings::{SettingsEvent, SettingsView};
 use crate::views::tasks::{TasksMode, TasksView};
+use jonny_rust_ui::badge::Tone;
+use jonny_rust_ui::shell::{body, drop_highlight};
 use quest_sideloader_core::rename::KeyStore;
 
 const LOGS_HEIGHT: f32 = 300.;
@@ -85,6 +81,19 @@ impl Tab {
 			Tab::Settings => t!("tab.settings"),
 		}
 		.into_owned()
+	}
+
+	fn id(self) -> &'static str {
+		match self {
+			Tab::Headset => "nav-headset",
+			Tab::Catalog => "nav-catalog",
+			Tab::Downloads => "nav-downloads",
+			Tab::Rename => "nav-rename",
+			Tab::Devices => "nav-devices",
+			Tab::Inspector => "nav-inspector",
+			Tab::Console => "nav-console",
+			Tab::Settings => "nav-settings",
+		}
 	}
 
 	fn icon(self) -> AppIcon {
@@ -216,7 +225,7 @@ impl Shell {
 		});
 
 		let appearance = cx.observe_window_appearance(window, |this, window, cx| {
-			crate::theme::apply(&this.settings, window, cx);
+			crate::apply_theme(&this.settings, window, cx);
 		});
 		window.on_window_should_close(cx, {
 			let shell = cx.entity().downgrade();
@@ -564,7 +573,7 @@ impl Shell {
 			logs_open: self.logs_open,
 			logs_height: Some(self.logs_height),
 			tasks_width: Some(self.tasks_width),
-			scale: Some(crate::theme::scale(cx)),
+			scale: Some(jonny_rust_ui::theme::scale(cx)),
 			advanced_folded: self.advanced_folded,
 			last_wireless: self.last_wireless.clone(),
 			headset,
@@ -777,27 +786,19 @@ impl Render for Shell {
 				self.catalog.clone().into_any_element()
 			}
 		};
-		let drop_tint = cx.theme().primary.opacity(0.08);
-		let drop_border = cx.theme().primary;
+		let sidebar = self.sidebar(cx);
 		v_flex()
 			.id("shell")
+			.relative()
 			.size_full()
-			.bg(cx.theme().background)
+			.bg(cx.theme().sidebar)
 			.text_color(cx.theme().foreground)
-			.drag_over::<ExternalPaths>(move |style, _, _, _| {
-				style.bg(drop_tint).border_2().border_color(drop_border)
-			})
 			.on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
 				this.install_dropped(paths, window, cx)
 			}))
-			.child(
-				h_flex()
-					.flex_1()
-					.min_h_0()
-					.child(self.sidebar(cx))
-					.child(div().flex_1().min_w_0().h_full().child(content)),
-			)
+			.child(body(sidebar, content, cx))
 			.when(self.logs_open, |this| this.child(self.logs_panel(cx)))
 			.child(self.status_bar(cx))
+			.child(drop_highlight(cx))
 	}
 }

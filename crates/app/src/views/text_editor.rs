@@ -12,7 +12,7 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
-	ActiveTheme, Disableable, Icon, IconName, Sizable, WindowExt, h_flex, v_flex,
+	ActiveTheme, Disableable, Icon, IconName, Sizable, StyledExt, WindowExt, h_flex, v_flex,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -21,8 +21,9 @@ use quest_sideloader_core::save_edit::{Opened, SaveFile};
 use quest_sideloader_core::{AppInfo, Command, Engine, format_bytes};
 
 use crate::icons::AppIcon;
-use crate::theme::Mono;
 use crate::widgets::centered;
+use jonny_rust_ui::page::toolbar;
+use jonny_rust_ui::theme::Mono;
 
 pub enum TextEditorEvent {
 	Close,
@@ -302,10 +303,11 @@ impl TextEditor {
 			.px_3()
 			.py_2()
 			.gap_3()
-			.border_b_1()
-			.border_color(theme.border)
-			.text_xs()
-			.text_color(theme.muted_foreground)
+			.mt_2()
+			.bg(theme.table_head)
+			.text_sm()
+			.font_medium()
+			.text_color(theme.table_head_foreground)
 			.child(cell(260.).child(t!("edit.col_name").into_owned()))
 			.child(cell(64.).child(t!("edit.col_type").into_owned()))
 			.child(div().flex_1().child(t!("edit.col_value").into_owned()));
@@ -374,7 +376,7 @@ impl TextEditor {
 					}))
 					.child(
 						Button::new(("pref-remove", ix))
-							.icon(Icon::new(IconName::Delete))
+							.icon(Icon::from(AppIcon::Trash))
 							.ghost()
 							.xsmall()
 							.tooltip(t!("common.delete"))
@@ -790,9 +792,7 @@ impl Render for TextEditor {
 				t!("edit.save_file_hint"),
 			),
 		};
-		let toolbar = h_flex()
-			.px_5()
-			.py_3()
+		let toolbar = toolbar()
 			.gap_3()
 			.child(
 				Button::new("edit-back")
@@ -808,6 +808,7 @@ impl Render for TextEditor {
 					.min_w_0()
 					.truncate()
 					.when(self.app.is_none(), |d| d.mono(cx))
+					.when(self.app.is_some(), |d| d.font_medium())
 					.child(title),
 			)
 			.when(

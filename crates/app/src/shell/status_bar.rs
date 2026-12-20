@@ -1,7 +1,9 @@
 use super::*;
-use crate::widgets::{EdgeDrag, edge_handle};
+use crate::widgets::{EdgeDrag, edge_handle, with_tip};
 use gpui_kit::component::Disableable;
 use gpui_kit::component::resizable::HandleEdge;
+use jonny_rust_ui::badge::dot;
+use jonny_rust_ui::shell::{panel, status_bar, status_item};
 
 impl Shell {
 	pub(super) fn open_logs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -68,77 +70,50 @@ impl Shell {
 	pub(super) fn status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
 		let theme = cx.theme();
 		let muted = theme.muted_foreground;
-		let sep = || div().w_px().h_4().bg(theme.border);
-		let item = |text: String| div().child(text);
 
-		let mut left = h_flex().gap_3().min_w_0().overflow_hidden();
+		let mut left = h_flex().flex_1().gap_5().min_w_0().overflow_hidden();
 		match self.selected_device() {
 			Some(device) => {
-				left = left
-					.child(
-						h_flex()
-							.gap_2()
-							.child(div().size_2().rounded_full().bg(theme.success))
-							.child(item(device.display_name())),
-					)
-					.child(sep())
-					.child(item(transport_label(device)).text_color(muted).mono(cx));
+				left = left.child(
+					h_flex()
+						.flex_shrink_0()
+						.gap_1p5()
+						.child(dot(Tone::Success, cx))
+						.child(device.display_name()),
+				);
 				if let Some(info) = self.infos.get(&device.serial) {
+					let details = self.details.get(&device.serial);
 					if let Some(b) = info.battery {
 						let charging = if b.charging { "+" } else { "" };
 						let mut text = format!("{}{charging}%", b.level);
-						if let Some(temp) = self
-							.details
-							.get(&device.serial)
-							.and_then(|d| d.battery_temperature)
-						{
+						if let Some(temp) = details.and_then(|d| d.battery_temperature) {
 							text.push_str(&format!("  {temp:.0} °C"));
 						}
-						left = left.child(sep()).child(
-							h_flex()
-								.gap_1()
-								.child(Icon::new(battery_icon(b.level, b.charging)).small())
-								.child(item(text)),
-						);
+						let icon = Icon::new(battery_icon(b.level, b.charging));
+						left = left.child(status_item(Some(icon), text));
 					}
-					let pads = self
-						.details
-						.get(&device.serial)
+					let pads = details
 						.map(|d| controllers_text(&d.controllers))
 						.unwrap_or_default();
 					if !pads.is_empty() {
-						left = left.child(sep()).child(
-							h_flex()
-								.id("status-controllers")
-								.gap_1()
-								.child(Icon::from(AppIcon::Controller).small())
-								.child(item(pads))
-								.tooltip(|window, cx| {
-									Tooltip::new(t!("hs.controllers_hint").into_owned())
-										.build(window, cx)
-								}),
-						);
+						left = left.child(with_tip(
+							"status-controllers",
+							status_item(Some(AppIcon::Controller.into()), pads),
+							t!("hs.controllers_hint").into_owned(),
+						));
 					}
 					if let Some(s) = info.storage {
-						left = left.child(sep()).child(
-							h_flex()
-								.gap_1()
-								.child(Icon::new(IconName::HardDrive).small())
-								.child(item(
-									t!(
-										"dev.free_of",
-										free = format_bytes(s.free_bytes),
-										total = format_bytes(s.total_bytes)
-									)
-									.into_owned(),
-								)),
+						let text = t!(
+							"dev.free_of",
+							free = format_bytes(s.free_bytes),
+							total = format_bytes(s.total_bytes)
 						);
+						let icon = Icon::new(IconName::HardDrive);
+						left = left.child(status_item(Some(icon), text));
 					}
 				}
 			}
-			None => {
-				left = left.child(item(t!("dev.none").into_owned()).text_color(muted));
-			}
+			None => left = left.child(status_item(None, t!("dev.none")).text_color(muted)),
 		}
 		if let Some(adb) = &self.adb {
 			let text = match adb {
@@ -147,30 +122,22 @@ impl Shell {
 				AdbStatus::Unavailable(_) | AdbStatus::Missing(_) => t!("adb.down").into_owned(),
 			};
 			let down = matches!(adb, AdbStatus::Unavailable(_) | AdbStatus::Missing(_));
-			left = left.child(sep()).child(
-				div()
-					.id("adb-status")
-					.text_color(if down { theme.danger } else { muted })
-					.mono(cx)
-					.when(down, |d| {
-						d.cursor_pointer()
-							.on_click(cx.listener(|this, _, window, cx| {
-								tools::open_adb(this.engine.clone(), window, cx)
-							}))
-					})
-					.when_some(
-						match adb {
-							AdbStatus::Running { version } => {
-								Some(t!("dev.running", version = version).into_owned())
-							}
-							_ => None,
-						},
-						|d, tip| {
-							d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-						},
-					)
-					.child(text),
-			);
+			let item = status_item(None, text)
+				.id("adb-status")
+				.text_color(if down { theme.danger } else { muted })
+				.when(down, |d| {
+					d.cursor_pointer()
+						.on_click(cx.listener(|this, _, window, cx| {
+							tools::open_adb(this.engine.clone(), window, cx)
+						}))
+				});
+			left = left.child(match adb {
+				AdbStatus::Running { version } => {
+					let tip = t!("dev.running", version = version).into_owned();
+					item.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+				}
+				_ => item,
+			});
 		}
 
 		let active: Vec<&TaskSnapshot> = self.active_tasks().collect();
@@ -192,15 +159,8 @@ impl Shell {
 				.on_click(cx.listener(|this, _, window, cx| this.open_logs(window, cx)))
 		});
 
-		h_flex()
-			.h(px(30.))
-			.px_3()
-			.gap_3()
-			.text_sm()
-			.bg(theme.status_bar)
-			.border_t_1()
-			.border_color(theme.status_bar_border)
-			.child(left.flex_1())
+		status_bar(cx)
+			.child(left)
 			.children(task)
 			.children(self.app_update.as_ref().map(|release| {
 				let button = Button::new("app-update")
@@ -246,9 +206,7 @@ impl Shell {
 			)
 			.child(
 				div()
-					.text_xs()
-					.text_color(theme.muted_foreground)
-					.mono(cx)
+					.text_color(muted)
 					.child(concat!("v", env!("CARGO_PKG_VERSION"))),
 			)
 	}
@@ -331,8 +289,11 @@ impl Shell {
 					.h_full(),
 			),
 		);
-		h_flex()
+		panel(cx)
+			.flex()
 			.id("bottom-panel")
+			.mx_2()
+			.mt_2()
 			.relative()
 			.h(px(self.logs_height))
 			.flex_shrink_0()
@@ -356,9 +317,6 @@ impl Shell {
 				Axis::Vertical,
 				HandleEdge::Leading,
 			))
-			.border_t_1()
-			.border_color(theme.border)
-			.bg(theme.sidebar)
 			.child(
 				div()
 					.relative()

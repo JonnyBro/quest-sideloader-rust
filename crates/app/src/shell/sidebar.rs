@@ -1,24 +1,31 @@
 use super::*;
+use crate::widgets::with_tip;
+use jonny_rust_ui::badge::Badge;
+use jonny_rust_ui::shell::{app_icon, nav_group, nav_group_with, nav_item, sidebar, switcher};
 
 impl Shell {
-	pub(super) fn device_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
-		let theme = cx.theme();
-		let (dot, title, subtitle) = match self.selected_device() {
+	fn device_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+		let (tone, title, subtitle) = match self.selected_device() {
 			Some(device) => (
-				theme.success,
+				Tone::Success,
 				device.display_name(),
 				transport_label(device),
 			),
 			None => match self.devices.first() {
 				Some(device) => (
-					theme.warning,
+					Tone::Warning,
 					device.display_name(),
-					state_hint(&device.state),
+					match device.state {
+						DeviceState::Unauthorized | DeviceState::Authorizing => {
+							t!("dev.unauthorized_short").into_owned()
+						}
+						_ => state_hint(&device.state),
+					},
 				),
 				None => (
-					theme.muted_foreground,
+					Tone::Muted,
 					t!("dev.none").into_owned(),
-					t!("dev.connect_hint").into_owned(),
+					t!("dev.connect_short").into_owned(),
 				),
 			},
 		};
@@ -26,167 +33,115 @@ impl Shell {
 		let devices = self.devices.clone();
 		let current = self.selected.clone();
 		let shell = cx.entity().downgrade();
-		let header = SidebarHeader::new()
-			.w_full()
-			.child(
-				h_flex()
-					.w_full()
-					.gap_2()
-					.child(div().size_2().flex_shrink_0().rounded_full().bg(dot))
-					.child(
-						v_flex()
-							.flex_1()
-							.min_w_0()
-							.child(div().truncate().child(title))
-							.child(
-								div()
-									.text_sm()
-									.text_color(theme.muted_foreground)
-									.truncate()
-									.child(subtitle),
-							),
-					)
-					.child(
-						Icon::new(IconName::ChevronsUpDown)
-							.small()
-							.text_color(theme.muted_foreground),
-					),
-			)
-			.dropdown_menu(move |mut menu, _, _| {
-				for device in &devices {
-					let serial = device.serial.clone();
-					let online = device.state == DeviceState::Online;
-					let detail = if online {
-						transport_label(device)
-					} else {
-						state_hint(&device.state)
-					};
-					let shell = shell.clone();
-					menu = menu.item(
-						PopupMenuItem::new(format!("{}  {detail}", device.display_name()))
-							.checked(current.as_deref() == Some(serial.as_str()))
-							.disabled(!online)
-							.on_click(move |_, _, cx| {
-								let serial = serial.clone();
-								let _ = shell.update(cx, |s, cx| s.select(Some(serial), cx));
-							}),
-					);
-				}
-				if !devices.is_empty() {
-					menu = menu.separator();
-				}
-				let wifi = shell.clone();
-				let manage = shell.clone();
-				menu.item(
-					PopupMenuItem::new(t!("wifi.menu"))
-						.icon(Icon::new(IconName::Globe))
-						.on_click(move |_, window, cx| {
-							let _ = wifi.update(cx, |s, cx| s.open_wifi_dialog(window, cx));
-						}),
-				)
-				.item(
-					PopupMenuItem::new(t!("dev.manage"))
-						.icon(Icon::from(AppIcon::Devices))
+		let icon = app_icon(crate::icons::APP_ICON, Some(tone), cx);
+		switcher(icon, title, subtitle, true, cx).dropdown_menu(move |mut menu, _, _| {
+			for device in &devices {
+				let serial = device.serial.clone();
+				let online = device.state == DeviceState::Online;
+				let detail = if online {
+					transport_label(device)
+				} else {
+					state_hint(&device.state)
+				};
+				let shell = shell.clone();
+				menu = menu.item(
+					PopupMenuItem::new(format!("{}  {detail}", device.display_name()))
+						.checked(current.as_deref() == Some(serial.as_str()))
+						.disabled(!online)
 						.on_click(move |_, _, cx| {
-							let _ = manage.update(cx, |s, cx| {
-								s.tab = Tab::Devices;
-								cx.notify();
-							});
+							let serial = serial.clone();
+							let _ = shell.update(cx, |s, cx| s.select(Some(serial), cx));
 						}),
-				)
-			});
-		// The menu wraps the header in a container as wide as its content; a column
-		// stretches that container to the sidebar's width.
-		v_flex().flex_1().min_w_0().child(header)
-	}
-
-	pub(super) fn nav_item(&self, tab: Tab, cx: &mut Context<Self>) -> SidebarMenuItem {
-		let mut item = SidebarMenuItem::new(tab.label())
-			.icon(Icon::from(tab.icon()))
-			.active(self.tab == tab)
-			.on_click(cx.listener(move |this, _, window, cx| this.set_tab(tab, window, cx)));
-		let active = self
-			.active_tasks()
-			.filter(|t| t.kind == TaskKind::Download)
-			.count();
-		if tab == Tab::Downloads && active > 0 {
-			item = item.suffix(move |_, _| Tag::primary().small().child(active.to_string()));
-		}
-		let updates = self.catalog.read(cx).updates();
-		if tab == Tab::Catalog && updates > 0 {
-			let color = cx.theme().warning;
-			item = item.suffix(move |_, _| {
-				div()
-					.id("catalog-updates")
-					.child(crate::widgets::soft_tag(color, updates.to_string()))
-					.tooltip(move |window, cx| {
-						Tooltip::new(t!("lib.updates_badge", n = updates).into_owned())
-							.build(window, cx)
-					})
-			});
-		}
-		item
-	}
-
-	pub(super) fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-		let main = SidebarMenu::new().children([
-			self.nav_item(Tab::Headset, cx),
-			self.nav_item(Tab::Catalog, cx),
-			self.nav_item(Tab::Downloads, cx),
-			self.nav_item(Tab::Rename, cx),
-		]);
-		// Folded, the group still shows the tab that is open.
-		let advanced = SidebarMenu::new().children(
-			[Tab::Devices, Tab::Inspector, Tab::Console]
-				.into_iter()
-				.filter(|tab| !self.advanced_folded || self.tab == *tab)
-				.map(|tab| self.nav_item(tab, cx))
-				.collect::<Vec<_>>(),
-		);
-		Sidebar::new("sidebar")
-			.collapsible(SidebarCollapsible::None)
-			.w(px(240.))
-			.header(self.device_switcher(cx))
-			.child(SidebarGroup::new(t!("nav.main")).child(main))
-			.child(
-				SidebarGroup::new(t!("nav.advanced"))
-					.child(advanced)
-					.suffix({
-						let shell = cx.entity().downgrade();
-						let folded = self.advanced_folded;
-						move |_, _| {
-							let shell = shell.clone();
-							Button::new("fold-advanced")
-								.icon(Icon::new(if folded {
-									IconName::ChevronRight
-								} else {
-									IconName::ChevronDown
-								}))
-								.ghost()
-								.xsmall()
-								.on_click(move |_, _, cx| {
-									let _ = shell.update(cx, |this, cx| {
-										this.advanced_folded = !this.advanced_folded;
-										cx.notify();
-									});
-								})
-						}
+				);
+			}
+			if !devices.is_empty() {
+				menu = menu.separator();
+			}
+			let wifi = shell.clone();
+			let manage = shell.clone();
+			menu.item(
+				PopupMenuItem::new(t!("wifi.menu"))
+					.icon(Icon::new(IconName::Globe))
+					.on_click(move |_, window, cx| {
+						let _ = wifi.update(cx, |s, cx| s.open_wifi_dialog(window, cx));
 					}),
 			)
-			.footer(
-				SidebarFooter::new().p_0().child(
-					Button::new("nav-settings")
-						.icon(Icon::from(AppIcon::Settings))
-						.label(Tab::Settings.label())
-						.ghost()
-						.w_full()
-						.justify_start()
-						.selected(self.tab == Tab::Settings)
-						.on_click(cx.listener(|this, _, window, cx| {
-							this.set_tab(Tab::Settings, window, cx)
-						})),
-				),
+			.item(
+				PopupMenuItem::new(t!("dev.manage"))
+					.icon(Icon::from(AppIcon::Devices))
+					.on_click(move |_, _, cx| {
+						let _ = manage.update(cx, |s, cx| {
+							s.tab = Tab::Devices;
+							cx.notify();
+						});
+					}),
 			)
+		})
+	}
+
+	fn nav_item(&self, tab: Tab, cx: &mut Context<Self>) -> AnyElement {
+		let icon = Icon::from(tab.icon());
+		let item = nav_item(tab.id(), icon, tab.label(), self.tab == tab, cx)
+			.on_click(cx.listener(move |this, _, window, cx| this.set_tab(tab, window, cx)));
+		let badge = match tab {
+			Tab::Downloads => {
+				let active = self
+					.active_tasks()
+					.filter(|t| t.kind == TaskKind::Download)
+					.count();
+				(active > 0)
+					.then(|| Badge::new(Tone::Neutral, active.to_string()).into_any_element())
+			}
+			Tab::Catalog => {
+				let updates = self.catalog.read(cx).updates();
+				(updates > 0).then(|| {
+					with_tip(
+						"catalog-updates",
+						Badge::new(Tone::Accent, updates.to_string()),
+						t!("lib.updates_badge", n = updates).into_owned(),
+					)
+				})
+			}
+			_ => None,
+		};
+		item.children(badge).into_any_element()
+	}
+
+	fn fold_button(&self, cx: &mut Context<Self>) -> Button {
+		let icon = if self.advanced_folded {
+			IconName::ChevronRight
+		} else {
+			IconName::ChevronDown
+		};
+		Button::new("fold-advanced")
+			.icon(Icon::new(icon))
+			.ghost()
+			.xsmall()
+			.on_click(cx.listener(|this, _, _, cx| {
+				this.advanced_folded = !this.advanced_folded;
+				cx.notify();
+			}))
+	}
+
+	pub(super) fn sidebar(&self, cx: &mut Context<Self>) -> Div {
+		let main = [Tab::Headset, Tab::Catalog, Tab::Downloads, Tab::Rename]
+			.map(|tab| self.nav_item(tab, cx));
+		// Folded, the group still shows the tab that is open.
+		let advanced: Vec<_> = [Tab::Devices, Tab::Inspector, Tab::Console]
+			.into_iter()
+			.filter(|tab| !self.advanced_folded || self.tab == *tab)
+			.map(|tab| self.nav_item(tab, cx))
+			.collect();
+		let fold = self.fold_button(cx);
+		sidebar(
+			self.device_switcher(cx),
+			[
+				nav_group(t!("nav.main"), main, cx),
+				nav_group_with(t!("nav.advanced"), fold, advanced, cx),
+			],
+			self.nav_item(Tab::Settings, cx),
+			cx,
+		)
 	}
 }
 

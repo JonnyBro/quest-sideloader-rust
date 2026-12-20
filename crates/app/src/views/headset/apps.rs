@@ -2,16 +2,13 @@ use super::*;
 
 impl HeadsetView {
 	pub(super) fn apps_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-		h_flex()
+		toolbar()
 			.gap_3()
-			.px_5()
-			.py_3()
 			.child(
 				Input::new(&self.filter)
 					.prefix(Icon::new(IconName::Search).small())
 					.cleanable(true)
-					.small()
-					.w(px(280.)),
+					.w(rems(16.)),
 			)
 			.child(
 				Switch::new("show-system")
@@ -46,14 +43,12 @@ impl HeadsetView {
 				Button::new("install-folder")
 					.label(t!("hs.install_folder"))
 					.outline()
-					.small()
 					.on_click(cx.listener(|this, _, _, cx| this.pick_and_install(true, cx))),
 			)
 			.child(
 				Button::new("install-file")
 					.label(t!("hs.install_file"))
 					.primary()
-					.small()
 					.on_click(cx.listener(|this, _, _, cx| this.pick_and_install(false, cx))),
 			)
 	}
@@ -69,7 +64,7 @@ impl HeadsetView {
 		cx.notify();
 	}
 
-	pub(super) fn apps_header_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+	pub(super) fn apps_header_row(&self, cx: &mut Context<Self>) -> Div {
 		let c = self.app_cols;
 		let theme = cx.theme().clone();
 		let (current, descending) = (self.sort, self.descending);
@@ -99,7 +94,7 @@ impl HeadsetView {
 				.rows
 				.iter()
 				.all(|r| self.selected_apps.contains(&r.app.package));
-		column_header(cx)
+		table_head(cx)
 			.child(
 				Checkbox::new("select-all-apps")
 					.checked(all)
@@ -142,7 +137,14 @@ impl HeadsetView {
 						.flex_shrink_0(),
 				)
 			})
-			.when(c[3], |h| h.child(div().w(px(TAG_W)).flex_shrink_0()))
+			.when(c[3], |h| {
+				h.child(
+					div()
+						.w(px(TAG_W))
+						.flex_shrink_0()
+						.child(t!("hs.col_catalog").into_owned()),
+				)
+			})
 			.child(div().w(px(MENU_W)).flex_shrink_0())
 	}
 
@@ -163,14 +165,14 @@ impl HeadsetView {
 						.w(px(COVER.0))
 						.h(px(COVER.1))
 						.flex_shrink_0()
-						.rounded(px(4.))
+						.rounded(px(6.))
 						.object_fit(ObjectFit::Cover)
 						.into_any_element(),
 					None => div()
 						.w(px(COVER.0))
 						.h(px(COVER.1))
 						.flex_shrink_0()
-						.rounded(px(4.))
+						.rounded(px(6.))
 						.bg(theme.muted)
 						.flex()
 						.items_center()
@@ -180,24 +182,25 @@ impl HeadsetView {
 						.into_any_element(),
 				};
 				let tag = match (row.app.version_code, row.latest) {
-					_ if row.disabled => Some(
-						soft_tag(theme.muted_foreground, t!("hs.disabled_tag").into_owned())
-							.into_any_element(),
-					),
+					_ if row.disabled => {
+						Some(Badge::new(Tone::Muted, t!("hs.disabled_tag")).into_any_element())
+					}
 					_ if self.copies.contains(&row.app.package) => {
-						Some(soft_tag(theme.info, t!("hs.copy").into_owned()).into_any_element())
+						Some(Badge::new(Tone::Neutral, t!("hs.copy")).into_any_element())
 					}
 					(Some(have), Some(latest)) if have >= latest => Some(
-						soft_tag(theme.success, t!("hs.latest").into_owned()).into_any_element(),
+						Badge::new(Tone::Muted, t!("hs.latest"))
+							.hollow()
+							.into_any_element(),
 					),
 					(have, Some(latest)) if self.held.contains(&row.app.package) => Some(with_tip(
 						("held-tip", ix),
-						soft_tag(theme.muted_foreground, t!("hs.update_held").into_owned()),
+						Badge::new(Tone::Muted, t!("hs.update_held")).hollow(),
 						update_tip(have, Some(latest), row.installed),
 					)),
 					(have, Some(latest)) => Some(with_tip(
 						("update-tip", ix),
-						soft_tag(theme.warning, t!("hs.update").into_owned()),
+						Badge::new(Tone::Accent, t!("hs.update", version = latest)),
 						update_tip(have, Some(latest), row.installed),
 					)),
 					_ => None,
@@ -222,20 +225,19 @@ impl HeadsetView {
 
 				let c = self.app_cols;
 				let package = row.app.package.clone();
-				table_row(("app-row", ix), ROW_HEIGHT, &theme)
-					.child(
-						Checkbox::new(("app-check", ix))
-							.checked(self.selected_apps.contains(&package))
-							.on_click(cx.listener(move |this, checked: &bool, _, cx| {
-								if *checked {
-									this.selected_apps.insert(package.clone());
-								} else {
-									this.selected_apps.remove(&package);
-								}
-								cx.stop_propagation();
-								cx.notify();
-							})),
-					)
+				let selected = self.selected_apps.contains(&package);
+				table_row(("app-row", ix), px(ROW_HEIGHT), selected, cx)
+					.child(Checkbox::new(("app-check", ix)).checked(selected).on_click(
+						cx.listener(move |this, checked: &bool, _, cx| {
+							if *checked {
+								this.selected_apps.insert(package.clone());
+							} else {
+								this.selected_apps.remove(&package);
+							}
+							cx.stop_propagation();
+							cx.notify();
+						}),
+					))
 					.child(cover)
 					// Beside the name, so the version badge on the right still shows.
 					.child(
@@ -243,11 +245,18 @@ impl HeadsetView {
 							.flex_1()
 							.min_w(px(NAME_MIN))
 							.gap_2()
-							.child(div().min_w_0().truncate().child(row.app.name.clone()))
+							.child(
+								div()
+									.min_w_0()
+									.truncate()
+									.font_medium()
+									.child(row.app.name.clone()),
+							)
 							.when(row.offline, |d| {
 								d.child(
-									soft_tag(theme.danger, t!("hs.offline_tag").into_owned())
-										.flex_shrink_0(),
+									div()
+										.flex_shrink_0()
+										.child(Badge::new(Tone::Danger, t!("hs.offline_tag"))),
 								)
 							}),
 					)
@@ -270,8 +279,6 @@ impl HeadsetView {
 								.flex_shrink_0()
 								.text_right()
 								.text_sm()
-								.text_color(theme.muted_foreground)
-								.mono(cx)
 								.child(version),
 						)
 					})
@@ -283,7 +290,6 @@ impl HeadsetView {
 								.flex_shrink_0()
 								.text_right()
 								.text_sm()
-								.mono(cx)
 								.when_some(breakdown, |d, text| {
 									d.tooltip(move |window, cx| {
 										Tooltip::new(text.clone()).build(window, cx)
@@ -293,13 +299,7 @@ impl HeadsetView {
 						)
 					})
 					.when(c[3], |r| {
-						r.child(
-							h_flex()
-								.w(px(TAG_W))
-								.flex_shrink_0()
-								.justify_end()
-								.children(tag),
-						)
+						r.child(h_flex().w(px(TAG_W)).flex_shrink_0().children(tag))
 					})
 					.child(self.app_menu(ix, &row.app, offline, cx.entity().downgrade()))
 					.context_menu({
@@ -393,11 +393,7 @@ impl HeadsetView {
 				})
 		};
 		Some(
-			h_flex()
-				.gap_2()
-				.flex_wrap()
-				.px_5()
-				.pb_3()
+			toolbar()
 				.child(
 					div()
 						.pr_2()
@@ -428,16 +424,20 @@ impl HeadsetView {
 
 	pub(super) fn apps_section(&mut self, cx: &mut Context<Self>) -> AnyElement {
 		self.rebuild_rows(cx);
-		let body = if self.rows.is_empty() {
+		let table = if self.rows.is_empty() {
 			centered(t!("hs.nothing").into_owned(), cx)
 		} else {
-			ScrollList::new(
-				"headset-apps-scroll",
-				uniform_list(
-					"headset-apps",
-					self.rows.len(),
-					cx.processor(Self::render_app_rows),
-				),
+			let list = uniform_list(
+				"headset-apps",
+				self.rows.len(),
+				cx.processor(Self::render_app_rows),
+			);
+			framed_table(
+				self.apps_header_row(cx),
+				ScrollList::new("headset-apps-scroll", list),
+				self.rows.len(),
+				px(ROW_HEIGHT),
+				cx,
 			)
 			.into_any_element()
 		};
@@ -445,8 +445,7 @@ impl HeadsetView {
 			.size_full()
 			.child(self.apps_toolbar(cx))
 			.children(self.batch_bar(cx))
-			.child(self.apps_header_row(cx))
-			.child(body)
+			.child(table)
 			.into_any_element()
 	}
 }

@@ -47,6 +47,14 @@ dev.none:
   en: "No headset"
   ru: "Нет шлема"
   uk: "Немає шолома"
+dev.connect_short:
+  en: "Connect it by USB"
+  ru: "Подключите по USB"
+  uk: "Підключіть через USB"
+dev.unauthorized_short:
+  en: "allow debugging"
+  ru: "разрешите отладку"
+  uk: "дозвольте налагодження"
 dev.connect_hint:
   en: "Connect a headset by USB"
   ru: "Подключите шлем по USB"
@@ -119,14 +127,18 @@ hs.col_size:
   en: "Size"
   ru: "Размер"
   uk: "Розмір"
+hs.col_catalog:
+  en: "In catalog"
+  ru: "В каталоге"
+  uk: "У каталозі"
 hs.latest:
   en: "latest"
   ru: "последняя"
   uk: "остання"
 hs.update:
-  en: "update"
-  ru: "обновление"
-  uk: "оновлення"
+  en: "v%{version} available"
+  ru: "есть v%{version}"
+  uk: "є v%{version}"
 hs.update_held:
   en: "updates off"
   ru: "без обновлений"
@@ -603,10 +615,6 @@ hs.group_power:
   en: "Power"
   ru: "Питание"
   uk: "Живлення"
-hs.free_space:
-  en: "%{size} free"
-  ru: "свободно %{size}"
-  uk: "вільно %{size}"
 hs.refresh_rate:
   en: "Refresh rate"
   ru: "Частота обновления"
@@ -1203,6 +1211,14 @@ lib.synced:
   en: "%{n} games, synced %{ago}"
   ru: "игр: %{n}, синхронизировано %{ago}"
   uk: "ігор: %{n}, синхронізовано %{ago}"
+lib.mirror_error:
+  en: "Mirror error"
+  ru: "Ошибка зеркала"
+  uk: "Помилка дзеркала"
+lib.no_key:
+  en: "No API key"
+  ru: "Нет API-ключа"
+  uk: "Немає API-ключа"
 lib.health_synced:
   en: "Catalog synced %{ago}"
   ru: "Каталог синхронизирован %{ago}"
@@ -1703,10 +1719,6 @@ chk.mirror_empty:
   en: "Mirror %{name} hasn't synced yet"
   ru: "Зеркало %{name} ещё не синхронизировано"
   uk: "Дзеркало %{name} ще не синхронізовано"
-set.cat_appearance:
-  en: "Appearance and language"
-  ru: "Вид и язык"
-  uk: "Вигляд і мова"
 set.cat_downloads:
   en: "Downloads"
   ru: "Загрузки"
@@ -1719,10 +1731,6 @@ set.cat_keys:
   en: "Signing keys"
   ru: "Ключи подписи"
   uk: "Ключі підпису"
-set.instant_hint:
-  en: "These apply and save right away."
-  ru: "Применяются и сохраняются сразу."
-  uk: "Застосовуються й зберігаються одразу."
 dl.summary:
   en: "%{n} release(s), %{size}"
   ru: "релизов: %{n}, %{size}"
@@ -2459,18 +2467,6 @@ common.no:
   en: "No"
   ru: "Нет"
   uk: "Ні"
-set.dark_scheme:
-  en: "Dark scheme"
-  ru: "Тёмная схема"
-  uk: "Темна схема"
-set.light_scheme:
-  en: "Light scheme"
-  ru: "Светлая схема"
-  uk: "Світла схема"
-set.scheme_default:
-  en: "Default"
-  ru: "Стандартная"
-  uk: "Стандартна"
 logs.button_errors:
   en: "Logs (%{n})"
   ru: "Логи (%{n})"
@@ -2503,14 +2499,6 @@ logs.everything:
   en: "Everything"
   ru: "Всё"
   uk: "Усе"
-set.scale:
-  en: "Interface scale"
-  ru: "Масштаб интерфейса"
-  uk: "Масштаб інтерфейсу"
-set.scale_reset:
-  en: "Reset"
-  ru: "Сбросить"
-  uk: "Скинути"
 app.settings_load_error:
   en: "%{error}. Using the default settings."
   ru: "%{error}. Используются настройки по умолчанию."
@@ -2523,18 +2511,6 @@ app.settings_kept:
   en: "The damaged file is kept as %{path}."
   ru: "Повреждённый файл сохранён как %{path}."
   uk: "Пошкоджений файл збережено як %{path}."
-hs.tip_android:
-  en: "Android version"
-  ru: "Версия Android"
-  uk: "Версія Android"
-hs.tip_serial:
-  en: "Serial number"
-  ru: "Серийный номер"
-  uk: "Серійний номер"
-hs.tip_horizon:
-  en: "Horizon OS version"
-  ru: "Версия Horizon OS"
-  uk: "Версія Horizon OS"
 hs.horizon:
   en: "Horizon OS"
   ru: "Horizon OS"

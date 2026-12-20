@@ -21,7 +21,7 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
-	ActiveTheme, Disableable, Icon, IconName, Sizable, WindowExt, h_flex, v_flex,
+	ActiveTheme, Disableable, Icon, IconName, Sizable, StyledExt, WindowExt, h_flex, v_flex,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -39,20 +39,24 @@ use serde::{Deserialize, Serialize};
 use super::files::FilesView;
 use super::text_editor::{TextEditor, TextEditorEvent};
 use crate::icons::AppIcon;
-use crate::theme::Mono;
 use crate::ui_state::HeadsetPrefs;
 use crate::widgets::{
-	Confirm, ScrollList, card, centered, column_header, confirm, content_width, fit_columns,
-	format_date, open_folder, send_item, soft_tag, table_row, text_width, update_tip, with_tip,
+	Confirm, ScrollList, card, centered, confirm, fit_columns, format_date, open_folder, send_item,
+	text_width, update_tip, with_tip,
 };
+use jonny_rust_ui::badge::{Badge, Tone};
+use jonny_rust_ui::page::{PageHeader, toolbar};
+use jonny_rust_ui::table::{framed_table, table_head, table_row, table_width};
+use jonny_rust_ui::theme::Mono;
 
 type Details = Result<(DeviceDetails, HashMap<String, AppUsage>), String>;
 
 const ROW_HEIGHT: f32 = 46.;
+const CHECK_W: f32 = 16.;
 const COVER: (f32, f32) = (64., 36.);
 const VERSION_W: f32 = 120.;
 const SIZE_W: f32 = 96.;
-const TAG_W: f32 = 120.;
+const TAG_W: f32 = 150.;
 const DATE_W: f32 = 150.;
 const MENU_W: f32 = 28.;
 const BACKUP_ACTIONS_W: f32 = 300.;
@@ -495,154 +499,56 @@ impl HeadsetView {
 	}
 
 	fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-		let theme = cx.theme();
 		let info = self.info.as_ref();
 		let model = info.map(|i| i.model.replace('_', " ")).unwrap_or_default();
-		// (id, text, what it is); hovering a part says what it is.
-		let mut subtitle: Vec<(&'static str, String, String)> = Vec::new();
+		let mut subtitle = Vec::new();
 		if let Some(i) = info {
-			subtitle.push((
-				"hs-android",
-				format!("Android {}", i.android_version),
-				t!("hs.tip_android").into_owned(),
-			));
+			subtitle.push(format!("Android {}", i.android_version));
 		}
 		if let Some(v) = self
 			.device_details()
 			.and_then(|d| d.horizon_version.as_ref())
 		{
-			subtitle.push((
-				"hs-horizon",
-				format!("Horizon OS {v}"),
-				t!("hs.tip_horizon").into_owned(),
-			));
+			subtitle.push(format!("Horizon OS {v}"));
 		}
-		if let Some(serial) = &self.serial {
-			subtitle.push((
-				"hs-serial",
-				serial.clone(),
-				t!("hs.tip_serial").into_owned(),
-			));
-		}
-		let separator = theme.muted_foreground.opacity(0.5);
-		let parts = subtitle
-			.into_iter()
-			.enumerate()
-			.map(|(ix, (id, text, tip))| {
-				h_flex()
-					.gap_2()
-					.min_w_0()
-					.when(ix > 0, |d| d.child(div().text_color(separator).child("/")))
-					.child(
-						div()
-							.id(id)
-							.truncate()
-							.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-							.child(text),
-					)
-			});
-		let details = self.device_details();
-		// (id, text, what it is)
-		let mut status: Vec<(&'static str, String, String)> = Vec::new();
-		if let Some(b) = info.and_then(|i| i.battery) {
-			let mut text = format!("{}%", b.level);
-			if b.charging {
-				text.push_str(&format!(", {}", t!("hs.charging")));
-			}
-			status.push(("hs-battery", text, t!("hs.battery").into_owned()));
-		}
-		if let Some(s) = info.and_then(|i| i.storage) {
-			status.push((
-				"hs-storage",
-				t!("hs.free_space", size = format_bytes(s.free_bytes)).into_owned(),
-				t!("hs.storage").into_owned(),
-			));
-		}
-		if let Some(temp) = details.and_then(|d| d.soc_temperature) {
-			status.push((
-				"hs-temp",
-				format!("{temp:.0} °C"),
-				t!("hs.soc_temp").into_owned(),
-			));
-		}
-		let status = status.into_iter().map(|(id, text, tip)| {
-			div()
-				.id(id)
-				.px_2()
-				.py_0p5()
-				.rounded(theme.radius)
-				.border_1()
-				.border_color(theme.border)
-				.text_sm()
-				.text_color(theme.muted_foreground)
-				.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-				.child(text)
-		});
+		subtitle.extend(self.serial.clone());
 		let apps = info.map_or(0, |i| i.packages.len());
-		let section = self.section;
+		let tabs = TabBar::new("headset-sections")
+			.segmented()
+			.selected_index(match self.section {
+				Section::Apps => 0,
+				Section::Device => 1,
+				Section::Tools => 2,
+				Section::Backups => 3,
+				Section::Files => 4,
+			})
+			.child(Tab::new().label(format!("{} {apps}", t!("hs.tab_apps"))))
+			.child(Tab::new().label(t!("hs.tab_device").into_owned()))
+			.child(Tab::new().label(t!("hs.tools").into_owned()))
+			.child(Tab::new().label(format!("{} {}", t!("hs.tab_backups"), self.backups.len())))
+			.child(Tab::new().label(t!("hs.tab_files").into_owned()))
+			.on_click(cx.listener(|this, ix: &usize, _, cx| {
+				this.section = match ix {
+					0 => Section::Apps,
+					1 => Section::Device,
+					2 => Section::Tools,
+					3 => Section::Backups,
+					_ => Section::Files,
+				};
+				cx.notify();
+			}));
 		v_flex()
+			.flex_shrink_0()
 			.child(
-				h_flex()
-					.px_5()
-					.pt_4()
-					.pb_2()
-					.gap_3()
-					.child(
-						v_flex()
-							.flex_1()
-							.min_w_0()
-							.child(div().text_xl().child(model))
-							.child(
-								h_flex()
-									.gap_2()
-									.min_w_0()
-									.text_sm()
-									.text_color(theme.muted_foreground)
-									.mono(cx)
-									.children(parts),
-							),
+				PageHeader::new(model)
+					.subtitle(subtitle.join(" / "))
+					.refresh(
+						t!("hs.refresh"),
+						cx.listener(|this, _, _, cx| this.refresh(cx)),
 					)
-					.child(h_flex().gap_2().flex_shrink_0().children(status))
-					.child(
-						Button::new("refresh")
-							.icon(Icon::from(AppIcon::Refresh))
-							.ghost()
-							.tooltip(t!("hs.refresh"))
-							.loading(self.details.is_none())
-							.on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
-					),
+					.refreshing(self.details.is_none()),
 			)
-			.child(
-				TabBar::new("headset-sections")
-					.underline()
-					.px_4()
-					.selected_index(match section {
-						Section::Apps => 0,
-						Section::Device => 1,
-						Section::Tools => 2,
-						Section::Backups => 3,
-						Section::Files => 4,
-					})
-					.child(Tab::new().label(format!("{} {apps}", t!("hs.tab_apps"))))
-					.child(Tab::new().label(t!("hs.tab_device").into_owned()))
-					.child(Tab::new().label(t!("hs.tools").into_owned()))
-					.child(Tab::new().label(format!(
-						"{} {}",
-						t!("hs.tab_backups"),
-						self.backups.len()
-					)))
-					.child(Tab::new().label(t!("hs.tab_files").into_owned()))
-					.on_click(cx.listener(|this, ix: &usize, _, cx| {
-						this.section = match ix {
-							0 => Section::Apps,
-							1 => Section::Device,
-							2 => Section::Tools,
-							3 => Section::Backups,
-							_ => Section::Files,
-						};
-						cx.notify();
-					})),
-			)
+			.child(toolbar().child(tabs))
 	}
 }
 
@@ -663,8 +569,8 @@ impl Render for HeadsetView {
 			Section::Apps => {
 				// The badge stays longest, the package goes first.
 				let fit = fit_columns(
-					content_width(window, 0.),
-					40. + COVER.0 + 16. + NAME_MIN + 16. + MENU_W,
+					table_width(window, px(0.), cx).as_f32(),
+					CHECK_W + 16. + COVER.0 + 16. + NAME_MIN + 16. + MENU_W,
 					&[(PACKAGE_MIN, 0), (VERSION_W, 1), (SIZE_W, 2), (TAG_W, 3)],
 				);
 				self.app_cols = [fit[0], fit[1], fit[2], fit[3]];
@@ -674,8 +580,8 @@ impl Render for HeadsetView {
 			Section::Tools => self.tools_section(cx),
 			Section::Backups => {
 				let fit = fit_columns(
-					content_width(window, 0.),
-					40. + NAME_MIN + 16. + BACKUP_ACTIONS_W,
+					table_width(window, px(0.), cx).as_f32(),
+					NAME_MIN + 16. + BACKUP_ACTIONS_W,
 					&[(PACKAGE_MIN, 0), (DATE_W, 1), (SIZE_W, 2)],
 				);
 				self.backup_cols = [fit[0], fit[1], fit[2]];

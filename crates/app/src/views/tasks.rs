@@ -9,13 +9,13 @@ use gpui_kit::component::progress::Progress;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-	ActiveTheme, Disableable, Icon, IconName, Sizable, Theme, h_flex, v_flex,
+	ActiveTheme, Disableable, Icon, IconName, Sizable, StyledExt, Theme, h_flex, v_flex,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use quest_sideloader_core::{AppInfo, Command, Engine, TaskId, TaskKind, TaskSnapshot, TaskState};
 
-use crate::theme::Mono;
+use jonny_rust_ui::theme::Mono;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TasksMode {
@@ -79,18 +79,13 @@ impl TasksView {
 	}
 
 	fn header(&self, any_finished: bool, cx: &mut Context<Self>) -> impl IntoElement {
-		let theme = cx.theme();
 		let title = match self.mode {
 			TasksMode::All => t!("tasks.title"),
 			TasksMode::ActiveDownloads => t!("dl.queue"),
 		};
 		h_flex()
 			.gap_3()
-			.child(
-				div()
-					.text_color(theme.muted_foreground)
-					.child(title.into_owned()),
-			)
+			.child(div().font_medium().child(title.into_owned()))
 			.child(div().flex_1())
 			.when(any_finished, |h| {
 				h.child(
@@ -113,66 +108,63 @@ impl TasksView {
 	) -> impl IntoElement {
 		let kind = task_kind(task);
 		let id = task.id;
-		let state = match &task.state {
-			TaskState::Queued => div()
-				.text_sm()
-				.text_color(theme.muted_foreground)
-				.child(task.stage.clone())
-				.into_any_element(),
-			TaskState::Running | TaskState::AwaitingReview => v_flex()
-				.gap_1()
-				.text_sm()
-				.child(match task.progress {
-					Some(p) => h_flex()
-						.gap_2()
-						.child(
-							Progress::new(("task-progress", ix))
-								.value(p * 100.)
-								.flex_1()
-								.max_w(px(360.)),
-						)
-						.child(div().mono(cx).child(format!("{:.0}%", p * 100.)))
-						.into_any_element(),
-					None => Spinner::new().small().into_any_element(),
-				})
-				.child(
-					h_flex()
-						.gap_3()
-						.min_w_0()
-						.child(div().truncate().child(task.stage.clone()))
-						.children(task.detail.clone().map(|d| {
-							div()
-								.truncate()
-								.text_color(theme.muted_foreground)
-								.mono(cx)
-								.child(d)
-						})),
-				)
-				.into_any_element(),
-			TaskState::Done => v_flex()
-				.gap_1()
-				.text_sm()
-				.child(div().text_color(theme.success).child(task.stage.clone()))
-				.children(task.output.as_ref().map(|path| {
-					div()
-						.min_w_0()
-						.truncate()
-						.text_color(theme.muted_foreground)
-						.mono(cx)
-						.child(path.display().to_string())
-				}))
-				.into_any_element(),
-			TaskState::Cancelled => div()
-				.text_sm()
-				.text_color(theme.muted_foreground)
-				.child(t!("tasks.cancelled").into_owned())
-				.into_any_element(),
-			TaskState::Failed(error) => div()
-				.text_sm()
-				.text_color(theme.danger)
-				.child(error.clone())
-				.into_any_element(),
-		};
+		let state =
+			match &task.state {
+				TaskState::Queued => div()
+					.text_sm()
+					.text_color(theme.muted_foreground)
+					.child(task.stage.clone())
+					.into_any_element(),
+				TaskState::Running | TaskState::AwaitingReview => v_flex()
+					.gap_1()
+					.text_sm()
+					.child(match task.progress {
+						Some(p) => h_flex()
+							.gap_2()
+							.child(
+								Progress::new(("task-progress", ix))
+									.value(p * 100.)
+									.flex_1()
+									.max_w(px(360.)),
+							)
+							.child(format!("{:.0}%", p * 100.))
+							.into_any_element(),
+						None => Spinner::new().small().into_any_element(),
+					})
+					.child(
+						h_flex()
+							.gap_3()
+							.min_w_0()
+							.child(div().truncate().child(task.stage.clone()))
+							.children(task.detail.clone().map(|d| {
+								div().truncate().text_color(theme.muted_foreground).child(d)
+							})),
+					)
+					.into_any_element(),
+				TaskState::Done => v_flex()
+					.gap_1()
+					.text_sm()
+					.child(div().text_color(theme.success).child(task.stage.clone()))
+					.children(task.output.as_ref().map(|path| {
+						div()
+							.min_w_0()
+							.truncate()
+							.text_color(theme.muted_foreground)
+							.mono(cx)
+							.child(path.display().to_string())
+					}))
+					.into_any_element(),
+				TaskState::Cancelled => div()
+					.text_sm()
+					.text_color(theme.muted_foreground)
+					.child(t!("tasks.cancelled").into_owned())
+					.into_any_element(),
+				TaskState::Failed(error) => div()
+					.text_sm()
+					.text_color(theme.danger)
+					.child(error.clone())
+					.into_any_element(),
+			};
 
 		let mut buttons = h_flex().gap_1().flex_shrink_0();
 		if task.state.is_finished() {
@@ -338,7 +330,7 @@ impl TasksView {
 						v_flex()
 							.flex_1()
 							.min_w_0()
-							.child(div().truncate().child(task.title.clone()))
+							.child(div().truncate().font_medium().child(task.title.clone()))
 							.child(
 								div()
 									.truncate()

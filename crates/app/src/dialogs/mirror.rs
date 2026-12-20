@@ -5,12 +5,13 @@ use std::rc::Rc;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme, Selectable, Sizable, WindowExt, h_flex, v_flex};
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::{ActiveTheme, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use quest_sideloader_core::catalog::{Mirror, MirrorKind, rclone_remotes};
 
-use crate::theme::Mono;
+use jonny_rust_ui::theme::Mono;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -195,18 +196,22 @@ impl MirrorForm {
 impl Render for MirrorForm {
 	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let theme = cx.theme().clone();
-		let kind_button = |id: &'static str, kind: Kind, label: String| {
-			Button::new(id)
-				.label(label)
-				.small()
-				.outline()
-				.selected(self.kind == kind)
-				.on_click(cx.listener(move |this, _, _, cx| {
-					this.kind = kind;
-					this.error = None;
-					cx.notify();
-				}))
-		};
+		const KINDS: [Kind; 3] = [Kind::VrpJson, Kind::Http, Kind::Rclone];
+		let kinds = TabBar::new("mirror-kind")
+			.segmented()
+			.selected_index(KINDS.iter().position(|k| *k == self.kind).unwrap_or(0))
+			.children(KINDS.map(|kind| {
+				Tab::new().label(match kind {
+					Kind::VrpJson => t!("mir.kind_json").into_owned(),
+					Kind::Http => "HTTP".to_owned(),
+					Kind::Rclone => t!("mir.kind_rclone").into_owned(),
+				})
+			}))
+			.on_click(cx.listener(|this, ix: &usize, _, cx| {
+				this.kind = KINDS[*ix];
+				this.error = None;
+				cx.notify();
+			}));
 		let row = |label: String, control: AnyElement| {
 			h_flex()
 				.gap_3()
@@ -223,7 +228,7 @@ impl Render for MirrorForm {
 		};
 		let mut fields = v_flex().gap_3().child(row(
 			t!("mir.name").into(),
-			Input::new(&self.name).small().into_any_element(),
+			Input::new(&self.name).into_any_element(),
 		));
 		match self.kind {
 			Kind::VrpJson => {
@@ -235,7 +240,6 @@ impl Render for MirrorForm {
 						.child(
 							Button::new("load-json")
 								.label(t!("mir.load_file"))
-								.small()
 								.outline()
 								.on_click(cx.listener(|this, _, window, cx| {
 									this.pick_file(true, window, cx)
@@ -248,13 +252,13 @@ impl Render for MirrorForm {
 				fields = fields
 					.child(row(
 						t!("mir.base_uri").into(),
-						Input::new(&self.base_uri).small().into_any_element(),
+						Input::new(&self.base_uri).into_any_element(),
 					))
 					.child(row(
 						t!("mir.password").into(),
 						v_flex()
 							.gap_1()
-							.child(Input::new(&self.password).small().mask_toggle())
+							.child(Input::new(&self.password).mask_toggle())
 							.child(
 								div()
 									.text_sm()
@@ -286,7 +290,6 @@ impl Render for MirrorForm {
 						.child(
 							Button::new("choose-rclone")
 								.label(t!("mir.choose"))
-								.small()
 								.outline()
 								.on_click(cx.listener(|this, _, window, cx| {
 									this.pick_file(false, window, cx)
@@ -302,7 +305,6 @@ impl Render for MirrorForm {
 						t!("mir.remote").into(),
 						Button::new("remote")
 							.label(self.remote.clone())
-							.small()
 							.outline()
 							.dropdown_caret(true)
 							.dropdown_menu(move |mut menu: PopupMenu, _, _| {
@@ -329,7 +331,7 @@ impl Render for MirrorForm {
 					t!("mir.password").into(),
 					v_flex()
 						.gap_1()
-						.child(Input::new(&self.password).small().mask_toggle())
+						.child(Input::new(&self.password).mask_toggle())
 						.child(
 							div()
 								.text_sm()
@@ -342,21 +344,7 @@ impl Render for MirrorForm {
 		}
 		v_flex()
 			.gap_4()
-			.child(
-				h_flex()
-					.gap_1()
-					.child(kind_button(
-						"kind-json",
-						Kind::VrpJson,
-						t!("mir.kind_json").into(),
-					))
-					.child(kind_button("kind-http", Kind::Http, "HTTP".into()))
-					.child(kind_button(
-						"kind-rclone",
-						Kind::Rclone,
-						t!("mir.kind_rclone").into(),
-					)),
-			)
+			.child(h_flex().child(kinds))
 			.child(fields)
 			.children(
 				self.error

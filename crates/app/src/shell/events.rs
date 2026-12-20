@@ -18,7 +18,7 @@ impl Shell {
 		match event {
 			Event::SettingsSaved(settings) => {
 				crate::apply_language(settings.language);
-				crate::theme::apply(&settings, window, cx);
+				crate::apply_theme(&settings, window, cx);
 				let for_view = settings.clone();
 				let announce = self
 					.settings_view

@@ -15,6 +15,7 @@ gpui-kit = { version = "0.10.0", features = [
 	"tree-sitter-toml",
 	"tree-sitter-yaml",
 ] }
+jonny-rust-ui = { git = "https://github.com/JonnyBro/jonny-rust-ui", tag = "v0.1.6" }
 notify-rust = "4.19.0"
 quest-sideloader-core = { path = "../core" }
 rfd = "0.18.0"

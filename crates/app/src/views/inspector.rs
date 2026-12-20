@@ -2,20 +2,18 @@ use rust_i18n::t;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{
-	ActiveTheme, Disableable, Icon, IconName, Sizable, Theme, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme, Icon, IconName, StyledExt, Theme, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use quest_sideloader_core::rename::Inspection;
 use quest_sideloader_core::{Command, Engine, format_bytes};
 
-use crate::icons::AppIcon;
-use crate::theme::Mono;
 use crate::widgets::card;
+use jonny_rust_ui::page::PageHeader;
+use jonny_rust_ui::theme::Mono;
 
 enum State {
 	Empty,
@@ -158,8 +156,8 @@ fn details(info: &Inspection, theme: &Theme, cx: &App) -> impl IntoElement {
 				false,
 			),
 			(t!("rn.package").into(), info.package.clone(), true),
-			(t!("rn.version").into(), version, true),
-			(t!("ins.size").into(), format_bytes(info.size), true),
+			(t!("rn.version").into(), version, false),
+			(t!("ins.size").into(), format_bytes(info.size), false),
 			(
 				t!("ins.sdk").into(),
 				t!(
@@ -174,7 +172,7 @@ fn details(info: &Inspection, theme: &Theme, cx: &App) -> impl IntoElement {
 			(
 				"OpenGL ES".into(),
 				info.gl_es.clone().unwrap_or_else(dash),
-				true,
+				false,
 			),
 			("debuggable".into(), yes_no(info.debuggable), false),
 			(
@@ -191,7 +189,7 @@ fn details(info: &Inspection, theme: &Theme, cx: &App) -> impl IntoElement {
 			(
 				t!("ins.devices").into(),
 				join_or_dash(&info.supported_devices),
-				true,
+				false,
 			),
 			(t!("ins.loader").into(), yes_no(info.platform_loader), false),
 			("Firebase".into(), yes_no(info.firebase), false),
@@ -211,11 +209,15 @@ fn details(info: &Inspection, theme: &Theme, cx: &App) -> impl IntoElement {
 		None => dash(),
 	};
 	let mut signature_rows = vec![
-		(t!("ins.schemes").into(), schemes, true),
+		(t!("ins.schemes").into(), schemes, false),
 		(t!("ins.v2_check").into(), check, false),
 	];
 	for cert in &sig.certificates {
-		signature_rows.push((t!("ins.certificate").into(), cert.subject.clone(), false));
+		let subject = match cert.subject.trim() {
+			"" => dash(),
+			subject => subject.to_owned(),
+		};
+		signature_rows.push((t!("ins.certificate").into(), subject, false));
 		signature_rows.push(("SHA-256".into(), cert.sha256.clone(), true));
 	}
 	let signature = v_flex()
@@ -224,7 +226,7 @@ fn details(info: &Inspection, theme: &Theme, cx: &App) -> impl IntoElement {
 		.children(sig.ours.as_ref().map(|package| {
 			div()
 				.text_sm()
-				.text_color(theme.info)
+				.text_color(theme.link)
 				.child(t!("ins.ours", package = package).into_owned())
 		}));
 	let components = info
@@ -235,15 +237,15 @@ fn details(info: &Inspection, theme: &Theme, cx: &App) -> impl IntoElement {
 		.join(", ");
 	let contents = rows(
 		vec![
-			(t!("ins.abis").into(), join_or_dash(&info.abis), true),
-			(t!("ins.locales").into(), join_or_dash(&info.locales), true),
-			("dex".into(), info.dex_files.to_string(), true),
+			(t!("ins.abis").into(), join_or_dash(&info.abis), false),
+			(t!("ins.locales").into(), join_or_dash(&info.locales), false),
+			("dex".into(), info.dex_files.to_string(), false),
 			(
 				t!("ins.native").into(),
 				info.native_libraries.to_string(),
-				true,
+				false,
 			),
-			(t!("ins.entries").into(), info.entries.to_string(), true),
+			(t!("ins.entries").into(), info.entries.to_string(), false),
 			(t!("ins.components").into(), components, false),
 		],
 		theme,
@@ -290,52 +292,29 @@ fn details(info: &Inspection, theme: &Theme, cx: &App) -> impl IntoElement {
 impl Render for InspectorView {
 	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let theme = cx.theme().clone();
-		let loading = matches!(self.state, State::Loading);
-		let header = h_flex()
-			.px_5()
-			.pt_4()
-			.pb_3()
-			.gap_3()
-			.border_b_1()
-			.border_color(theme.border)
-			.child(
-				v_flex()
-					.flex_1()
-					.min_w_0()
-					.child(div().text_xl().child(t!("ins.heading").into_owned()))
-					.children(self.path.as_ref().map(|p| {
-						div()
-							.truncate()
-							.text_sm()
-							.text_color(theme.muted_foreground)
-							.mono(cx)
-							.child(p.display().to_string())
-					})),
-			)
-			.when_some(self.path.clone(), |h, path| {
-				h.child(
-					Button::new("reread")
-						.icon(Icon::from(AppIcon::Refresh))
-						.ghost()
-						.small()
-						.disabled(loading)
-						.tooltip(t!("rn.reanalyze"))
-						.on_click(cx.listener(move |this, _, _, cx| this.open(path.clone(), cx))),
+		let mut header = PageHeader::new(t!("ins.heading"));
+		if let Some(path) = self.path.clone() {
+			header = header
+				.subtitle(path.display().to_string())
+				.subtitle_tooltip(path.display().to_string())
+				.refresh(
+					t!("rn.reanalyze"),
+					cx.listener(move |this, _, _, cx| this.open(path.clone(), cx)),
 				)
-			})
-			.child(
+				.refreshing(matches!(self.state, State::Loading));
+		}
+		let header = header
+			.action(
 				Button::new("open-apk")
 					.label(t!("ins.open_apk"))
 					.icon(Icon::new(IconName::File))
-					.small()
 					.outline()
 					.on_click(cx.listener(|this, _, window, cx| this.pick(false, window, cx))),
 			)
-			.child(
+			.action(
 				Button::new("open-folder")
 					.label(t!("ins.open_folder"))
 					.icon(Icon::new(IconName::FolderOpen))
-					.small()
 					.outline()
 					.on_click(cx.listener(|this, _, window, cx| this.pick(true, window, cx))),
 			);
@@ -346,7 +325,12 @@ impl Render for InspectorView {
 				.justify_center()
 				.gap_1()
 				.p_8()
-				.child(div().text_lg().child(t!("ins.empty_title").into_owned()))
+				.child(
+					div()
+						.text_lg()
+						.font_medium()
+						.child(t!("ins.empty_title").into_owned()),
+				)
 				.child(
 					div()
 						.text_color(theme.muted_foreground)
@@ -354,13 +338,15 @@ impl Render for InspectorView {
 				)
 				.into_any_element(),
 			State::Loading => h_flex()
-				.p_5()
+				.px_5()
+				.pb_5()
 				.gap_2()
 				.child(Spinner::new())
 				.child(t!("ins.reading").into_owned())
 				.into_any_element(),
 			State::Failed(e) => div()
-				.p_5()
+				.px_5()
+				.pb_5()
 				.text_color(theme.danger)
 				.child(e.clone())
 				.into_any_element(),
@@ -369,7 +355,8 @@ impl Render for InspectorView {
 				.overflow_y_scrollbar()
 				.child(
 					div()
-						.p_5()
+						.px_5()
+						.pb_5()
 						.max_w(px(1000.))
 						.child(details(info, &theme, cx)),
 				)

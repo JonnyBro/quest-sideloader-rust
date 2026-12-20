@@ -66,16 +66,12 @@ impl HeadsetView {
 
 	fn backups_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
 		let apps = self.apps_to_back_up();
-		h_flex()
-			.px_5()
-			.py_3()
-			.gap_3()
+		toolbar()
 			.child(
 				Button::new("back-up-all")
 					.icon(Icon::from(AppIcon::Downloads))
 					.label(t!("hs.back_up_all", n = apps.len()))
 					.outline()
-					.small()
 					.disabled(apps.is_empty() || self.serial.is_none())
 					.tooltip(t!("hs.back_up_all_hint"))
 					.on_click(cx.listener(move |this, _, _, _| {
@@ -101,7 +97,7 @@ impl HeadsetView {
 		let toolbar = self.backups_toolbar(cx);
 		let theme = cx.theme().clone();
 		let c = self.backup_cols;
-		let header = column_header(cx)
+		let header = table_head(cx)
 			.child(
 				div()
 					.flex_1()
@@ -156,7 +152,7 @@ impl HeadsetView {
 			let delete = {
 				let (engine, backup) = (self.engine.clone(), backup.clone());
 				Button::new(("delete", ix))
-					.icon(Icon::new(IconName::Delete))
+					.icon(Icon::from(AppIcon::Trash))
 					.ghost()
 					.xsmall()
 					.tooltip(t!("common.delete"))
@@ -178,12 +174,13 @@ impl HeadsetView {
 					)
 				}
 			};
-			table_row(("backup-row", ix), ROW_HEIGHT, &theme)
+			table_row(("backup-row", ix), px(ROW_HEIGHT), false, cx)
 				.child(
 					div()
 						.flex_1()
 						.min_w(px(NAME_MIN))
 						.truncate()
+						.font_medium()
 						.child(meta.name.clone()),
 				)
 				.when(c[0], |r| {
@@ -199,14 +196,7 @@ impl HeadsetView {
 					)
 				})
 				.when(c[1], |r| {
-					r.child(
-						div()
-							.w(px(DATE_W))
-							.flex_shrink_0()
-							.text_sm()
-							.mono(cx)
-							.child(date),
-					)
+					r.child(div().w(px(DATE_W)).flex_shrink_0().text_sm().child(date))
 				})
 				.when(c[2], |r| {
 					r.child(
@@ -215,7 +205,6 @@ impl HeadsetView {
 							.flex_shrink_0()
 							.text_right()
 							.text_sm()
-							.mono(cx)
 							.child(format_bytes(meta.bytes)),
 					)
 				})
@@ -243,8 +232,17 @@ impl HeadsetView {
 		v_flex()
 			.size_full()
 			.child(toolbar)
-			.child(header)
-			.child(div().flex_1().overflow_y_scrollbar().children(rows))
+			.child(framed_table(
+				header,
+				div()
+					.flex_1()
+					.min_h_0()
+					.overflow_y_scrollbar()
+					.children(rows),
+				self.backups.len(),
+				px(ROW_HEIGHT),
+				cx,
+			))
 			.into_any_element()
 	}
 }
@@ -303,7 +301,8 @@ fn restore_into_items(
 	backup: &Backup,
 	targets: &[(bool, String, String)],
 ) -> PopupMenu {
-	menu = menu.scrollable(true).max_h(px(320.));
+	// The default width limit is too narrow for a name with its package.
+	menu = menu.scrollable(true).max_h(px(320.)).max_w(px(720.));
 	for (copy, name, package) in targets {
 		if package == &backup.meta.package {
 			continue;

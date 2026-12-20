@@ -87,16 +87,10 @@ impl HeadsetView {
 									)
 								}),
 						)
-						.child(
-							div()
-								.flex_shrink_0()
-								.text_sm()
-								.mono(cx)
-								.child(parts.join(", ")),
-						)
+						.child(div().flex_shrink_0().text_sm().child(parts.join(", ")))
 						.child(
 							Button::new(("remove-leftover", ix))
-								.icon(Icon::new(IconName::Delete))
+								.icon(Icon::from(AppIcon::Trash))
 								.ghost()
 								.xsmall()
 								.tooltip(t!("common.delete"))
@@ -181,34 +175,33 @@ impl HeadsetView {
 		let details = self.device_details();
 		let info = self.info.as_ref();
 
-		// (label, value, monospace)
-		type Facts = Vec<(String, String, bool)>;
+		type Facts = Vec<(String, String)>;
 		let mut system: Facts = Vec::new();
 		let mut power: Facts = Vec::new();
 		let mut network: Facts = Vec::new();
 		if let Some(i) = info {
-			system.push((t!("dev.model").into(), i.model.replace('_', " "), false));
+			system.push((t!("dev.model").into(), i.model.replace('_', " ")));
 		}
 		if let Some(d) = details
 			&& !d.codename.is_empty()
 		{
-			system.push((t!("hs.codename").into(), d.codename.clone(), true));
+			system.push((t!("hs.codename").into(), d.codename.clone()));
 		}
 		if let Some(i) = info {
-			system.push((t!("dev.android").into(), i.android_version.clone(), true));
+			system.push((t!("dev.android").into(), i.android_version.clone()));
 		}
 		if let Some(d) = details {
 			if let Some(v) = &d.horizon_version {
-				system.push((t!("hs.horizon").into(), v.clone(), true));
+				system.push((t!("hs.horizon").into(), v.clone()));
 			}
 			if let Some(n) = &d.build_number {
-				system.push((t!("hs.build_number").into(), n.clone(), true));
+				system.push((t!("hs.build_number").into(), n.clone()));
 			}
 			if !d.build.is_empty() {
-				system.push((t!("hs.build").into(), d.build.clone(), true));
+				system.push((t!("hs.build").into(), d.build.clone()));
 			}
 			if let Some(p) = &d.security_patch {
-				system.push((t!("hs.security_patch").into(), p.clone(), true));
+				system.push((t!("hs.security_patch").into(), p.clone()));
 			}
 			if let Some(r) = &d.root {
 				let state = match (r.allowed, r.granted) {
@@ -217,10 +210,10 @@ impl HeadsetView {
 					(false, _) => t!("hs.root_off"),
 				};
 				let text = format!("{}, {state}", t!("hs.root_su"));
-				system.push((t!("hs.root").into(), text, false));
+				system.push((t!("hs.root").into(), text));
 			}
 			if let Some(size) = &d.display {
-				system.push((t!("hs.display").into(), size.clone(), true));
+				system.push((t!("hs.display").into(), size.clone()));
 			}
 			if let (Some(total), Some(free)) = (d.memory_total, d.memory_available) {
 				system.push((
@@ -231,7 +224,6 @@ impl HeadsetView {
 						total = format_bytes(total)
 					)
 					.into_owned(),
-					false,
 				));
 			}
 		}
@@ -244,11 +236,10 @@ impl HeadsetView {
 					total = format_bytes(s.total_bytes)
 				)
 				.into_owned(),
-				false,
 			));
 		}
 		if let Some(uptime) = details.and_then(|d| d.uptime) {
-			system.push((t!("hs.uptime").into(), format_uptime(uptime), false));
+			system.push((t!("hs.uptime").into(), format_uptime(uptime)));
 		}
 
 		if let Some(b) = info.and_then(|i| i.battery) {
@@ -256,7 +247,7 @@ impl HeadsetView {
 			if b.charging {
 				text.push_str(&format!(", {}", t!("hs.charging")));
 			}
-			power.push((t!("hs.battery").into(), text, false));
+			power.push((t!("hs.battery").into(), text));
 		}
 		if let Some(d) = details {
 			if let Some(p) = d.power {
@@ -271,7 +262,7 @@ impl HeadsetView {
 				if p.weak_charger {
 					text.push_str(&format!(", {}", t!("hs.weak_charger")));
 				}
-				power.push((t!("hs.power_source").into(), text, false));
+				power.push((t!("hs.power_source").into(), text));
 				if let Some(health) = p.health {
 					let text = match health {
 						BatteryHealth::Good => t!("hs.health_good"),
@@ -281,30 +272,28 @@ impl HeadsetView {
 						BatteryHealth::Cold => t!("hs.health_cold"),
 						BatteryHealth::Other => t!("hs.health_other"),
 					};
-					power.push((t!("hs.battery_health").into(), text.into_owned(), false));
+					power.push((t!("hs.battery_health").into(), text.into_owned()));
 				}
 				if let Some(mv) = p.voltage_mv {
 					power.push((
 						t!("hs.voltage").into(),
 						format!("{:.2} V", f64::from(mv) / 1000.0),
-						true,
 					));
 				}
 			}
 			if let Some(temp) = d.battery_temperature {
-				power.push((t!("hs.battery_temp").into(), format!("{temp:.0} °C"), true));
+				power.push((t!("hs.battery_temp").into(), format!("{temp:.0} °C")));
 			}
 			if let Some(temp) = d.soc_temperature {
-				power.push((t!("hs.soc_temp").into(), format!("{temp:.0} °C"), true));
+				power.push((t!("hs.soc_temp").into(), format!("{temp:.0} °C")));
 			}
 
 			match &d.wifi {
 				Some(w) => {
-					network.push((t!("hs.wifi").into(), w.ssid.clone(), false));
+					network.push((t!("hs.wifi").into(), w.ssid.clone()));
 					network.push((
 						t!("hs.signal").into(),
 						format!("{} dBm, {}", w.rssi, signal_quality(w.rssi)),
-						false,
 					));
 					let mut link = Vec::new();
 					if let Some(mbps) = w.link_mbps {
@@ -317,17 +306,13 @@ impl HeadsetView {
 						link.push(format!("Wi-Fi {standard}"));
 					}
 					if !link.is_empty() {
-						network.push((t!("hs.link").into(), link.join(", "), false));
+						network.push((t!("hs.link").into(), link.join(", ")));
 					}
 				}
-				None => network.push((
-					t!("hs.wifi").into(),
-					t!("hs.not_connected").into_owned(),
-					false,
-				)),
+				None => network.push((t!("hs.wifi").into(), t!("hs.not_connected").into_owned())),
 			}
 			if let Some(ip) = &d.wifi_ip {
-				network.push((t!("hs.ip").into(), ip.clone(), true));
+				network.push((t!("hs.ip").into(), ip.clone()));
 			}
 			if let Some(mtp) = d.mtp {
 				network.push((
@@ -338,7 +323,6 @@ impl HeadsetView {
 						t!("hs.usb_charging")
 					}
 					.into_owned(),
-					false,
 				));
 			}
 			network.push((
@@ -347,7 +331,6 @@ impl HeadsetView {
 					|| t!("hs.off").into_owned(),
 					|port| t!("hs.on_port", port = port).into_owned(),
 				),
-				false,
 			));
 		}
 
@@ -364,7 +347,6 @@ impl HeadsetView {
 						t!("hs.mhz"),
 						cluster.governor
 					),
-					true,
 				));
 			}
 			if let (Some(mhz), Some(max)) = (d.chips.gpu_mhz, d.chips.gpu_max_mhz) {
@@ -372,7 +354,7 @@ impl HeadsetView {
 				if let Some(busy) = d.chips.gpu_busy {
 					value.push_str(&format!(", {busy}%"));
 				}
-				chips.push(("GPU".to_owned(), value, true));
+				chips.push(("GPU".to_owned(), value));
 			}
 			sensors.clone_from(&d.chips.sensors);
 		}
@@ -384,13 +366,14 @@ impl HeadsetView {
 				.chain(&power)
 				.chain(&network)
 				.chain(&chips)
-				.map(|(label, _, _)| label.as_str())
+				.map(|(label, _)| label.as_str())
 				.chain([left.as_ref(), right.as_ref()]),
 			window,
 		) + px(8.);
 		let fact_rows = |facts: Facts| {
-			v_flex().children(facts.into_iter().map(|(label, value, mono)| {
+			v_flex().children(facts.into_iter().map(|(label, value)| {
 				h_flex()
+					.items_start()
 					.gap_4()
 					.py_1()
 					.child(
@@ -400,7 +383,7 @@ impl HeadsetView {
 							.text_color(theme.muted_foreground)
 							.child(label),
 					)
-					.child(div().min_w_0().when(mono, |d| d.mono(cx)).child(value))
+					.child(div().min_w_0().child(value))
 			}))
 		};
 		let controllers = details.map(|d| d.controllers.clone()).unwrap_or_default();
@@ -423,7 +406,7 @@ impl HeadsetView {
 					if let Some(fw) = &c.firmware {
 						value.push_str(&format!(", {}", t!("hs.firmware", version = fw)));
 					}
-					(label.into_owned(), value, false)
+					(label.into_owned(), value)
 				})
 				.collect();
 			v_flex()
@@ -499,7 +482,7 @@ impl HeadsetView {
 									.text_color(theme.muted_foreground)
 									.child(name),
 							)
-							.child(div().mono(cx).child(format!("{temp:.1} °C")))
+							.child(format!("{temp:.1} °C"))
 					})),
 				&theme,
 			)
@@ -511,7 +494,8 @@ impl HeadsetView {
 			.child(
 				v_flex()
 					.gap_4()
-					.p_5()
+					.px_5()
+					.pb_5()
 					.child(info_cards)
 					.children(sensor_card),
 			)
@@ -645,10 +629,11 @@ impl HeadsetView {
 				.gap_4()
 				.items_start()
 				.child(
-					div()
+					// As tall as a small button, so both share a line.
+					h_flex()
 						.w(px(110.))
+						.h_6()
 						.flex_shrink_0()
-						.pt_1()
 						.text_color(theme.muted_foreground)
 						.child(label.into_owned()),
 				)
@@ -757,7 +742,9 @@ impl HeadsetView {
 			.small()
 			.dropdown_caret(true)
 			.tooltip(t!("hs.presets_hint"))
-			.dropdown_menu(move |mut menu: PopupMenu, _, _| {
+			.dropdown_menu(move |menu: PopupMenu, window, _| {
+				// The default limit is narrower than these descriptions.
+				let mut menu = menu.max_w(window.rem_size() * 48.);
 				for (label, values) in presets(native.as_deref()) {
 					let (engine, serial) = (engine.clone(), serial.clone());
 					menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, _| {
@@ -779,7 +766,8 @@ impl HeadsetView {
 			.child(
 				v_flex()
 					.gap_4()
-					.p_5()
+					.px_5()
+					.pb_5()
 					.child(
 						h_flex()
 							.gap_4()

@@ -16,7 +16,8 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use quest_sideloader_core::{Command, Engine, ShellEvent};
 
-use crate::theme::Mono;
+use jonny_rust_ui::page::PageHeader;
+use jonny_rust_ui::theme::Mono;
 
 /// Older lines are dropped past this, so `logcat` can run for hours.
 const MAX_LINES: usize = 20_000;
@@ -423,35 +424,20 @@ impl Render for ConsoleView {
 	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let theme = cx.theme().clone();
 		*self.palette.borrow_mut() = Palette {
-			command: theme.primary,
+			command: theme.link,
 			stderr: theme.warning,
 			info: theme.muted_foreground,
 			error: theme.danger,
 		};
 		let empty = self.lines.is_empty();
-		let header = h_flex()
-			.px_5()
-			.pt_4()
-			.pb_3()
-			.gap_3()
-			.border_b_1()
-			.border_color(theme.border)
-			.child(div().text_xl().child(t!("tab.console").into_owned()))
-			.child(
-				div()
-					.flex_1()
-					.min_w_0()
-					.truncate()
-					.text_color(theme.muted_foreground)
-					.child(match &self.target {
-						Some((_, name)) => t!("console.on", name = name).into_owned(),
-						None => t!("console.no_headset").into_owned(),
-					}),
-			)
-			.child(
+		let header = PageHeader::new(t!("tab.console"))
+			.subtitle(match &self.target {
+				Some((_, name)) => t!("console.on", name = name),
+				None => t!("console.no_headset"),
+			})
+			.action(
 				Button::new("copy-all")
 					.label(t!("console.copy"))
-					.small()
 					.outline()
 					.disabled(empty)
 					.on_click(cx.listener(|this, _, _, cx| {
@@ -459,10 +445,9 @@ impl Render for ConsoleView {
 						cx.write_to_clipboard(ClipboardItem::new_string(text.join("\n")));
 					})),
 			)
-			.child(
+			.action(
 				Button::new("clear")
 					.label(t!("console.clear"))
-					.small()
 					.outline()
 					.disabled(empty)
 					.on_click(cx.listener(|this, _, _, cx| this.clear(cx))),
@@ -535,10 +520,10 @@ impl Render for ConsoleView {
 		let mut panel_bg = theme.background;
 		panel_bg.l *= if theme.mode.is_dark() { 0.65 } else { 0.96 };
 		v_flex().size_full().child(header).child(
-			div().flex_1().min_h_0().p_4().child(
+			div().flex_1().min_h_0().px_5().pb_4().child(
 				v_flex()
 					.size_full()
-					.rounded_lg()
+					.rounded(theme.radius)
 					.border_1()
 					.border_color(theme.border)
 					.bg(panel_bg)

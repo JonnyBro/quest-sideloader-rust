@@ -10,11 +10,11 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::resizable::{HandleEdge, ResizeHandle, resize_handle};
 use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme, Sizable, Theme, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, StyledExt, Theme, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use jonny_rust_ui::shell::page_width;
 use quest_sideloader_core::{Command, Engine};
 
 pub struct Confirm {
@@ -173,40 +173,8 @@ pub fn card(title: String, content: impl IntoElement, theme: &Theme) -> Div {
 		.border_1()
 		.border_color(theme.border)
 		.bg(theme.muted)
-		.child(div().text_color(theme.muted_foreground).child(title))
+		.child(div().font_medium().child(title))
 		.child(content)
-}
-
-/// Tinted rather than solid: a solid badge on every row is louder than its news.
-pub fn soft_tag(color: Hsla, text: String) -> Tag {
-	Tag::custom(color.opacity(0.15), color, color.opacity(0.4))
-		.small()
-		.child(text)
-}
-
-pub fn column_header(cx: &App) -> Div {
-	let theme = cx.theme();
-	h_flex()
-		.w_full()
-		.h(px(30.))
-		.px_5()
-		.gap_4()
-		.text_sm()
-		.text_color(theme.muted_foreground)
-		.border_b_1()
-		.border_color(theme.border)
-}
-
-pub fn table_row(id: impl Into<ElementId>, height: f32, theme: &Theme) -> Stateful<Div> {
-	h_flex()
-		.id(id)
-		.w_full()
-		.h(px(height))
-		.px_5()
-		.gap_4()
-		.border_b_1()
-		.border_color(theme.border.opacity(0.6))
-		.hover(|s| s.bg(theme.list_hover))
 }
 
 pub fn with_scrollbar(list: UniformList, handle: &UniformListScrollHandle) -> Div {
@@ -303,17 +271,14 @@ pub fn open_folder(path: &Path) {
 	}
 }
 
-/// The sidebar's width; views measure what's left of the window from it.
-pub const SIDEBAR_WIDTH: f32 = 240.;
 const COLUMN_GAP: f32 = 16.;
 
-/// gpui knows element sizes only after layout, so this goes by the window minus
-/// the sidebar and `beside`.
-pub fn content_width(window: &Window, beside: f32) -> f32 {
-	window.viewport_size().width.as_f32() - SIDEBAR_WIDTH - beside
+/// The page's width minus `beside`, such as an open details panel.
+pub fn content_width(window: &Window, beside: f32, cx: &App) -> f32 {
+	page_width(window, cx).as_f32() - beside
 }
 
-/// `fixed` always shows (row padding, cover, the name column's minimum).
+/// `fixed` always shows (cover, the name column's minimum).
 /// Columns are (width, priority); the lowest priorities go first.
 pub fn fit_columns(width: f32, fixed: f32, columns: &[(f32, u8)]) -> Vec<bool> {
 	let mut shown = vec![true; columns.len()];
