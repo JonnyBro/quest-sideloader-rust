@@ -650,6 +650,8 @@ pub(super) async fn run(
 						)),
 					}
 					send_headset_details(&device, &sink).await;
+					// The list of disabled apps changed too.
+					devices::spawn_fetch_info(device, sink);
 				});
 			}
 			Command::SetProximity { serial, enabled } => {

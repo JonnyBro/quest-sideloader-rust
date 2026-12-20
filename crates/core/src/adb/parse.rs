@@ -199,7 +199,10 @@ pub struct DeviceInfo {
 	pub android_version: String,
 	pub battery: Option<Battery>,
 	pub storage: Option<Storage>,
+	/// Third-party apps only.
 	pub packages: Vec<Package>,
+	/// Every disabled app, built-in ones included.
+	pub disabled: Vec<Package>,
 }
 
 #[cfg(test)]

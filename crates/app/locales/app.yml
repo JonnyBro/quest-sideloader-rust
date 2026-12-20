@@ -95,6 +95,10 @@ hs.internet_on:
   en: "Turn on internet"
   ru: "Включить интернет"
   uk: "Увімкнути інтернет"
+hs.no_disabled:
+  en: "No disabled apps"
+  ru: "Отключенных приложений нет"
+  uk: "Вимкнених застосунків немає"
 hs.disabled_tag:
   en: "Disabled"
   ru: "Отключено"

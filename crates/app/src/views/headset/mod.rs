@@ -125,7 +125,6 @@ pub struct HeadsetView {
 	selected_apps: HashSet<String>,
 	rows: Vec<Row>,
 	hidden: usize,
-	hidden_disabled: usize,
 	copies: HashSet<String>,
 	held: HashSet<String>,
 	/// Which app columns fit: package, version, size, badge.
@@ -172,7 +171,6 @@ impl HeadsetView {
 			selected_apps: HashSet::new(),
 			rows: Vec::new(),
 			hidden: 0,
-			hidden_disabled: 0,
 			copies: HashSet::new(),
 			held: HashSet::new(),
 			app_cols: [true; 4],
@@ -435,21 +433,28 @@ impl HeadsetView {
 	fn rebuild_rows(&mut self, cx: &App) {
 		self.rows.clear();
 		self.hidden = 0;
-		self.hidden_disabled = 0;
 		let Some(info) = &self.info else { return };
 		let needle = self.filter.read(cx).value().trim().to_lowercase();
 		let usage = match &self.details {
 			Some(Ok((_, usage))) => Some(usage),
 			_ => None,
 		};
-		for package in &info.packages {
-			if !self.show_system && is_system(&package.name) {
-				self.hidden += 1;
-				continue;
-			}
-			if !self.show_disabled && package.disabled {
-				self.hidden_disabled += 1;
-				continue;
+		// Disabled apps replace the list; most of them are built-in, so the
+		// switch for system apps doesn't apply to them.
+		let listed = if self.show_disabled {
+			&info.disabled
+		} else {
+			&info.packages
+		};
+		for package in listed {
+			if !self.show_disabled {
+				if package.disabled {
+					continue;
+				}
+				if !self.show_system && is_system(&package.name) {
+					self.hidden += 1;
+					continue;
+				}
 			}
 			let name = self
 				.names

@@ -2,6 +2,7 @@ use super::*;
 
 impl HeadsetView {
 	pub(super) fn apps_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+		let disabled = self.info.as_ref().map_or(0, |i| i.disabled.len());
 		toolbar()
 			.gap_3()
 			.child(
@@ -14,6 +15,7 @@ impl HeadsetView {
 				Switch::new("show-system")
 					.small()
 					.checked(self.show_system)
+					.disabled(self.show_disabled)
 					.label(if self.show_system || self.hidden == 0 {
 						t!("hs.system").into_owned()
 					} else {
@@ -28,10 +30,10 @@ impl HeadsetView {
 				Switch::new("show-disabled")
 					.small()
 					.checked(self.show_disabled)
-					.label(if self.show_disabled || self.hidden_disabled == 0 {
+					.label(if disabled == 0 {
 						t!("hs.disabled").into_owned()
 					} else {
-						format!("{} ({})", t!("hs.disabled"), self.hidden_disabled)
+						format!("{} ({disabled})", t!("hs.disabled"))
 					})
 					.on_click(cx.listener(|this, checked: &bool, _, cx| {
 						this.show_disabled = *checked;
@@ -424,7 +426,11 @@ impl HeadsetView {
 
 	pub(super) fn apps_section(&mut self, cx: &mut Context<Self>) -> AnyElement {
 		self.rebuild_rows(cx);
-		let table = if self.rows.is_empty() {
+		let none_disabled =
+			self.show_disabled && self.info.as_ref().is_some_and(|i| i.disabled.is_empty());
+		let table = if none_disabled {
+			centered(t!("hs.no_disabled").into_owned(), cx)
+		} else if self.rows.is_empty() {
 			centered(t!("hs.nothing").into_owned(), cx)
 		} else {
 			let list = uniform_list(
