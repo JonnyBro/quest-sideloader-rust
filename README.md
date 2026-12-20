@@ -7,14 +7,14 @@ Desktop sideloader for Meta Quest headsets, written in Rust with
 [gpui](https://gpui.rs) and [GPUI Kit](https://gpui-kit.com). The interface is
 in English, Russian and Ukrainian.
 
-![Installed apps on the headset](docs/screenshots/headset.png)
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/headset-light.png"><img src="docs/screenshots/headset-dark.png" alt="Installed apps on the headset"></picture>
 
 ## Features
 
 - Headset: installed apps with size, version and catalog updates; start,
   stop, back up or uninstall them. The Device page shows Horizon OS version,
-  battery, temperatures, Wi-Fi, controller charge, and has wireless ADB, file
-  transfer (MTP), screenshots, reboot and refresh rate/CPU/GPU levels. Save
+  battery, temperatures, Wi-Fi and controller charge. Tools has wireless ADB,
+  file transfer (MTP), screenshots, reboot and refresh rate/CPU/GPU levels. Save
   backups can be restored into the same app or into a renamed copy.
 - Catalog: games from your mirrors as a list or a cover grid, with search,
   sorting, installed versions and available updates.
@@ -28,9 +28,19 @@ in English, Russian and Ukrainian.
 Files, folders and ZIPs dropped on the window are installed on the selected
 headset.
 
-| Device page | Color schemes |
+## Screenshots
+
+The games, the headset and the network here are made up.
+
+| Catalog | Catalog, cover grid |
 | --- | --- |
-| ![Headset details, tools and controllers](docs/screenshots/device.png) | ![Appearance settings with dark and light schemes](docs/screenshots/settings.png) |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/catalog-light.png"><img src="docs/screenshots/catalog-dark.png" alt="Catalog as a list"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/catalog-grid-light.png"><img src="docs/screenshots/catalog-grid-dark.png" alt="Catalog as a cover grid"></picture> |
+| **Device page** | **Tools** |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/device-light.png"><img src="docs/screenshots/device-dark.png" alt="Headset details"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/tools-light.png"><img src="docs/screenshots/tools-dark.png" alt="Headset tools and performance settings"></picture> |
+| **Files** | **Rename** |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/files-light.png"><img src="docs/screenshots/files-dark.png" alt="Files on the headset"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/rename-light.png"><img src="docs/screenshots/rename-dark.png" alt="Renaming a package"></picture> |
+| **APK inspector** | **Color schemes** |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/inspector-light.png"><img src="docs/screenshots/inspector-dark.png" alt="What is inside an APK"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/settings-light.png"><img src="docs/screenshots/settings-dark.png" alt="Appearance settings with dark and light schemes"></picture> |
 
 ## Mirrors
 
@@ -64,7 +74,7 @@ builds can't use it.
   rights needed; uninstalling asks whether to delete the settings and data)
   and a portable zip. Neither is signed, so SmartScreen may warn on the first start.
 - Linux: Wayland or X11, Vulkan or OpenGL, `xdg-desktop-portal` and udev rules
-  for the headset (for example `android-udev`). Settings, Downloads,
+  for the headset (for example `android-udev`). Settings, Application,
   Application menu adds the app with its icon to the application menu.
 
 Settings and data live in the platform's user folders, logs in `logs` inside
@@ -98,10 +108,8 @@ the catalog, downloads and installs. `crates/app` is the gpui application.
 
 ## Credits
 
-- [Inter](https://rsms.me/inter).
-- [Fira Code](https://github.com/tonsky/FiraCode).
-
-The licenses are in `crates/app/assets/fonts`.
+- [Geist](https://github.com/vercel/geist-font). The license is in
+  [jonny-rust-ui](https://github.com/JonnyBro/jonny-rust-ui), next to the fonts.
 
 ## License
 
