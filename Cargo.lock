@@ -3648,8 +3648,8 @@ dependencies = [
 
 [[package]]
 name = "jonny-rust-ui"
-version = "0.1.6"
-source = "git+https://github.com/JonnyBro/jonny-rust-ui?tag=v0.1.6#dab927cf27cbc4b7ba83c1a963ccb3dfa9bcb135"
+version = "0.1.7"
+source = "git+https://github.com/JonnyBro/jonny-rust-ui?tag=v0.1.7#8cdc15fc6c7472488b2c316cdf76134ca3f82c00"
 dependencies = [
  "gpui-kit",
  "rust-i18n",
