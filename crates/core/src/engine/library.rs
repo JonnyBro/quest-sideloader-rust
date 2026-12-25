@@ -208,7 +208,7 @@ async fn run_sync(fetcher: &Fetcher, mirror: &Mirror, root: &std::path::Path, si
 			),
 			SyncStage::Extracting { done, total } => (
 				t!("lib.unpacking_meta").into_owned(),
-				(total > 0).then(|| done as f32 / total as f32),
+				(total > 0).then_some(done as f32 / total as f32),
 			),
 		};
 		sink.emit(Event::CatalogStatus(CatalogStatus::Syncing {
