@@ -163,6 +163,7 @@ mod tests {
 					base_uri: "https://m/".into(),
 				},
 				password: "aGk=".into(),
+				page_url: None,
 			};
 			let game = Game {
 				name: format!("G{id}"),

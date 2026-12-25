@@ -20,6 +20,8 @@ enum Kind {
 	Rclone,
 }
 
+const PAGE_EXAMPLE: &str = "https://example.org/game/{package}";
+
 type OnAdd = Rc<dyn Fn(Mirror, &mut Window, &mut App)>;
 
 /// `on_add` gets the mirror; it goes into the settings draft like any other
@@ -31,6 +33,7 @@ pub struct MirrorForm {
 	json: Entity<TextareaState>,
 	base_uri: Entity<InputState>,
 	password: Entity<InputState>,
+	page_url: Entity<InputState>,
 	rclone_file: Option<PathBuf>,
 	remotes: Vec<String>,
 	remote: String,
@@ -57,6 +60,7 @@ impl MirrorForm {
 			base_uri: cx
 				.new(|cx| InputState::new(window, cx).placeholder("https://example.org/files/")),
 			password: cx.new(|cx| InputState::new(window, cx).masked(true)),
+			page_url: cx.new(|cx| InputState::new(window, cx).placeholder(PAGE_EXAMPLE)),
 			rclone_file: None,
 			remotes: Vec::new(),
 			remote: String::new(),
@@ -80,14 +84,21 @@ impl MirrorForm {
 		}
 	}
 
+	fn page_url(&self, cx: &App) -> Option<String> {
+		filled(&self.page_url, cx)
+	}
+
 	fn build(&self, cx: &App) -> Result<Mirror, String> {
 		let password = self.password.read(cx).value().trim().to_owned();
 		let mirror = match self.kind {
-			Kind::VrpJson => Mirror::from_vrp_json(
-				&self.name_or(&t!("mir.default_name"), cx),
-				&self.json.read(cx).value(),
-			)
-			.map_err(|e| e.to_string())?,
+			Kind::VrpJson => Mirror {
+				page_url: self.page_url(cx),
+				..Mirror::from_vrp_json(
+					&self.name_or(&t!("mir.default_name"), cx),
+					&self.json.read(cx).value(),
+				)
+				.map_err(|e| e.to_string())?
+			},
 			Kind::Http => Mirror {
 				id: Mirror::new_id(),
 				name: self.name_or(&t!("mir.default_name"), cx),
@@ -95,6 +106,7 @@ impl MirrorForm {
 					base_uri: self.base_uri.read(cx).value().trim().to_owned(),
 				},
 				password,
+				page_url: self.page_url(cx),
 			},
 			Kind::Rclone => {
 				let source = self
@@ -110,6 +122,7 @@ impl MirrorForm {
 					},
 					id,
 					password,
+					page_url: self.page_url(cx),
 				};
 				mirror.validate().map_err(|e| e.to_string())?;
 				if let MirrorKind::Rclone { config_file, .. } = &mirror.kind {
@@ -342,6 +355,10 @@ impl Render for MirrorForm {
 				));
 			}
 		}
+		fields = fields.child(row(
+			t!("mir.page_url").into(),
+			page_url_field(&self.page_url, cx).into_any_element(),
+		));
 		v_flex()
 			.gap_4()
 			.child(h_flex().child(kinds))
@@ -366,6 +383,99 @@ impl Render for MirrorForm {
 							.label(t!("mir.add"))
 							.primary()
 							.on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
+					),
+			)
+	}
+}
+
+fn filled(input: &Entity<InputState>, cx: &App) -> Option<String> {
+	let text = input.read(cx).value().trim().to_owned();
+	(!text.is_empty()).then_some(text)
+}
+
+fn page_url_field(input: &Entity<InputState>, cx: &App) -> impl IntoElement {
+	v_flex().gap_1().child(Input::new(input)).child(
+		div()
+			.text_sm()
+			.text_color(cx.theme().muted_foreground)
+			.child(t!("mir.page_url_hint").into_owned()),
+	)
+}
+
+type OnSave = Rc<dyn Fn(Option<String>, &mut Window, &mut App)>;
+
+/// Changes the game page address of a mirror that is already added.
+pub struct PageUrlForm {
+	mirror: Mirror,
+	input: Entity<InputState>,
+	error: Option<String>,
+	on_save: OnSave,
+}
+
+impl PageUrlForm {
+	pub fn open(
+		mirror: Mirror,
+		on_save: impl Fn(Option<String>, &mut Window, &mut App) + 'static,
+		window: &mut Window,
+		cx: &mut App,
+	) {
+		let title = format!("{}: {}", mirror.name, t!("mir.page_url"));
+		let form = cx.new(|cx| Self {
+			input: cx.new(|cx| {
+				InputState::new(window, cx)
+					.placeholder(mirror.default_page_url().unwrap_or(PAGE_EXAMPLE))
+					.default_value(mirror.page_url.clone().unwrap_or_default())
+			}),
+			mirror,
+			error: None,
+			on_save: Rc::new(on_save),
+		});
+		window.open_dialog(cx, move |dialog, _, _| {
+			dialog.title(title.clone()).w(px(560.)).child(form.clone())
+		});
+	}
+
+	fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+		self.mirror.page_url = filled(&self.input, cx);
+		match self.mirror.validate() {
+			Ok(()) => {
+				window.close_dialog(cx);
+				(self.on_save)(self.mirror.page_url.clone(), window, cx);
+			}
+			Err(e) => {
+				self.error = Some(e.to_string());
+				cx.notify();
+			}
+		}
+	}
+}
+
+impl Render for PageUrlForm {
+	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+		let danger = cx.theme().danger;
+		v_flex()
+			.gap_4()
+			.child(page_url_field(&self.input, cx))
+			.children(
+				self.error
+					.clone()
+					.map(|e| div().text_sm().text_color(danger).child(e)),
+			)
+			.child(
+				h_flex()
+					.justify_end()
+					.gap_2()
+					.child(
+						Button::new("cancel")
+							.label(t!("common.cancel"))
+							.outline()
+							.on_click(|_, window, cx| window.close_dialog(cx)),
+					)
+					.child(
+						Button::new("save-page-url")
+							.label(t!("mir.apply"))
+							.primary()
+							.on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
 					),
 			)
 	}

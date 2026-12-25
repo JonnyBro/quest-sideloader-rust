@@ -389,6 +389,10 @@ fn error_reason(text: &str) -> String {
 	}
 }
 
+pub(crate) fn is_vrsrc(mirror: &Mirror) -> bool {
+	mirror_origin(mirror).is_some_and(|origin| origin == KEY_ORIGIN)
+}
+
 fn mirror_origin(mirror: &Mirror) -> Option<String> {
 	match &mirror.kind {
 		MirrorKind::Http { base_uri } => origin_of(base_uri),
@@ -474,6 +478,7 @@ mod tests {
 				base_uri: base.into(),
 			},
 			password: "aGk=".into(),
+			page_url: None,
 		}
 	}
 

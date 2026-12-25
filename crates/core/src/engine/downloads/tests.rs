@@ -244,6 +244,7 @@ mod end_to_end {
 			name: "test".into(),
 			kind: MirrorKind::Http { base_uri: base },
 			password: "aHVudGVyMg==".into(),
+			page_url: None,
 		});
 		settings.normalize();
 		let engine =

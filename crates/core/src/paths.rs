@@ -103,6 +103,11 @@ impl AppPaths {
 		self.data_dir.join("app-labels.json")
 	}
 
+	/// Store descriptions and screenshots, by package.
+	pub fn game_info_dir(&self) -> PathBuf {
+		self.cache_dir.join("game-info")
+	}
+
 	/// Hardware serials of headsets where root worked.
 	pub fn rooted_headsets_file(&self) -> PathBuf {
 		self.data_dir.join("rooted-headsets.json")

@@ -8,6 +8,13 @@ impl CatalogView {
 		let status = self.installed.as_ref().map(|apps| apps.status(&game));
 		let rank = self.ranks.get(index).copied().flatten();
 
+		let info = self
+			.info
+			.as_ref()
+			.filter(|(package, _)| *package == game.package)
+			.map(|(_, info)| info.clone())
+			.unwrap_or_default();
+
 		let mut warnings = Vec::new();
 		if let Some(apps) = &self.installed
 			&& let Some((needed, free)) = short_of_space(&game, apps)
@@ -52,6 +59,16 @@ impl CatalogView {
 			),
 			(t!("lib.col_popularity").into(), rank_text(rank), false),
 		];
+		if let Some(rating) = info.rating {
+			facts.push((
+				t!("lib.rating").into(),
+				rating_text(rating, info.rating_count),
+				false,
+			));
+		}
+		if !info.genres.is_empty() {
+			facts.push((t!("lib.genres").into(), info.genres.join(", "), false));
+		}
 		if let Some(apps) = &self.installed
 			&& let Some(Some(version)) = apps.versions.get(&game.package)
 		{
@@ -80,6 +97,11 @@ impl CatalogView {
 			None => t!("lib.connect_install"),
 		};
 		let note = catalog.note(&game.release_name);
+		let page = self.mirror.as_ref().and_then(|m| m.game_page(&game));
+		let (store_label, store) = match info.store_url() {
+			Some(url) => (t!("lib.meta_page"), url),
+			None => (t!("lib.meta_search"), meta_search_url(&game.name)),
+		};
 		let thumb_w = self.details_width - 32.;
 		Some(
 			v_flex()
@@ -215,6 +237,15 @@ impl CatalogView {
 											}))
 									})),
 							)
+							.child(
+								h_flex()
+									.gap_3()
+									.flex_wrap()
+									.children(page.map(|url| {
+										web_link("mirror-page", t!("lib.mirror_page").into(), url)
+									}))
+									.child(web_link("meta-search", store_label.into(), store)),
+							)
 							.children(
 								warnings.into_iter().map(|text| {
 									div().text_sm().text_color(theme.warning).child(text)
@@ -258,8 +289,36 @@ impl CatalogView {
 											.text_color(theme.muted_foreground)
 											.child(t!("lib.note").into_owned()),
 									)
-									.child(div().text_sm().child(note))
-							})),
+									.child(div().text_sm().child(linked_text("note", note, &theme)))
+							}))
+							.when(self.info_loading, |d| {
+								d.child(
+									div()
+										.text_sm()
+										.text_color(theme.muted_foreground)
+										.child(t!("lib.info_loading").into_owned()),
+								)
+							})
+							.when(!info.description.is_empty(), |d| {
+								let text = info.description.clone();
+								d.child(
+									v_flex()
+										.gap_1()
+										.child(
+											div()
+												.text_color(theme.muted_foreground)
+												.child(t!("lib.description").into_owned()),
+										)
+										.child(div().text_sm().child(linked_text(
+											"description",
+											text,
+											&theme,
+										))),
+								)
+							})
+							.when(!info.screenshots.is_empty(), |d| {
+								d.child(screenshots(&game, &info.screenshots, thumb_w))
+							}),
 					),
 				)
 				.into_any_element(),

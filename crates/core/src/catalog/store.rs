@@ -315,6 +315,7 @@ mod tests {
 			name: "t".into(),
 			kind: super::super::MirrorKind::Http { base_uri: base },
 			password: "aHVudGVyMg==".into(),
+			page_url: None,
 		};
 		let catalog = sync(&Fetcher::new(None).unwrap(), &mirror, &root, &|_| {})
 			.await
@@ -340,6 +341,7 @@ mod tests {
 			name: "t".into(),
 			kind: super::super::MirrorKind::Http { base_uri: base },
 			password: "d3Jvbmc=".into(),
+			page_url: None,
 		};
 		let err = sync(&Fetcher::new(None).unwrap(), &mirror, &root, &|_| {})
 			.await
@@ -382,6 +384,7 @@ mod tests {
 				remote: "vrp".into(),
 			},
 			password: "aHVudGVyMg==".into(),
+			page_url: None,
 		};
 		let root = dir.path().join("catalog");
 		let catalog = sync(&Fetcher::new(None).unwrap(), &mirror, &root, &|_| {})

@@ -73,6 +73,8 @@ pub(super) async fn run(
 		paths.app_labels_file(),
 		paths.cache_dir().join("labels"),
 	);
+	let info_dir = paths.game_info_dir();
+	tokio::task::spawn_blocking(move || crate::catalog::prune_game_info(&info_dir));
 	let mut state = State {
 		paths,
 		settings,
@@ -92,6 +94,7 @@ pub(super) async fn run(
 		labels: Arc::new(tokio::sync::Mutex::new(labels)),
 		tool_installed: tool_tx,
 		shells: HashMap::new(),
+		game_info: None,
 	};
 
 	loop {
@@ -222,6 +225,7 @@ pub(super) async fn run(
 				serial,
 				streaming,
 			} => state.enqueue_download(game, serial, streaming),
+			Command::GameInfo(package) => state.fetch_game_info(package),
 			Command::MoveDownload { task, delta } => state.queue.move_by(task, delta),
 			Command::FindLeftovers(serial) => {
 				let (device, sink) = (state.adb.device(serial.clone()), state.sink.clone());

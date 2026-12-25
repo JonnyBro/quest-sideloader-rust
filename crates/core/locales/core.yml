@@ -915,6 +915,10 @@ mir.base_uri_scheme:
   en: "base URI must start with http:// or https://"
   ru: "base URI должен начинаться с http:// или https://"
   uk: "base URI має починатися з http:// або https://"
+mir.bad_page_url:
+  en: "the game page must be an http:// or https:// address with {package} or {release}"
+  ru: "страница игры должна быть адресом http:// или https:// с {package} или {release}"
+  uk: "сторінка гри має бути адресою http:// або https:// з {package} або {release}"
 mir.choose_remote:
   en: "choose an rclone remote"
   ru: "выберите rclone remote"

@@ -92,6 +92,9 @@ Notes:
   to 10 games in the queue, 2 downloads at once (5 at most), and the list syncs
   by itself once a day at most.
 - Interrupted downloads resume.
+- Game details have a link to the game's page on the mirror's site. It's already
+  set up for vrSrc. For other mirrors press the globe button in **Settings**,
+  **Mirrors** and enter an address like `https://example.org/game/{package}`.
 - If you have an app the mirror lacks, or a newer version, the catalog offers to
   upload it. Nothing is sent until you press **Upload**. An upload has the APK,
   its OBB files, the headset model and a SHA-256 of the serial number.

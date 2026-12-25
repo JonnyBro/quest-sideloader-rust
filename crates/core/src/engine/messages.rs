@@ -252,6 +252,8 @@ pub enum Command {
 		delta: isize,
 	},
 	SyncCatalog,
+	/// Answered with [`Event::GameInfo`]; a new request drops the one before.
+	GameInfo(String),
 	/// Only send this after the user agreed to the Android SDK terms.
 	InstallAdb,
 	InstallRclone,
@@ -335,6 +337,12 @@ pub enum Event {
 	/// `None` when there is no mirror or it was never synced.
 	CatalogLoaded(Option<Arc<Catalog>>),
 	CatalogStatus(CatalogStatus),
+	/// Can come twice: the texts first, then with the screenshots. `None` if
+	/// nothing was found.
+	GameInfo {
+		package: String,
+		info: Option<Arc<crate::catalog::GameInfo>>,
+	},
 	/// Sent whenever it changes.
 	MirrorHealth(crate::catalog::MirrorHealth),
 	/// Answer with [`Command::ReviewScript`].

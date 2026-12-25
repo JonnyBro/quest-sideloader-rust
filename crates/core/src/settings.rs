@@ -449,6 +449,7 @@ mod tests {
 					base_uri: "https://example.org/".into(),
 				},
 				password: "aGk=".into(),
+				page_url: Some("https://example.org/game/{package}".into()),
 			}],
 			contribute_ignored: vec!["com.discord".into()],
 			update_ignored: vec!["com.beatgames.beatsaber".into()],
@@ -491,6 +492,7 @@ mod tests {
 				base_uri: "https://a/".into(),
 			},
 			password: "aGk=".into(),
+			page_url: None,
 		});
 		settings.normalize();
 		assert_eq!(settings.active_mirror().map(|m| m.name.as_str()), Some("A"));

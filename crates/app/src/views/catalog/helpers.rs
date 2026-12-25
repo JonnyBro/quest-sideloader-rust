@@ -1,4 +1,5 @@
 use super::*;
+use crate::dialogs::screenshots::ScreenshotViewer;
 
 /// `names` are the games' lowercase names; `rank` gives each game's
 /// `status_rank` on the compared headset.
@@ -159,6 +160,70 @@ pub(super) fn install_label(status: Option<GameStatus>) -> String {
 		_ => t!("lib.download_install"),
 	}
 	.into_owned()
+}
+
+pub(super) fn rating_text(rating: f64, count: Option<u64>) -> String {
+	match count {
+		Some(count) => t!(
+			"lib.rating_value",
+			rating = format!("{rating:.1}"),
+			n = count
+		)
+		.into_owned(),
+		None => format!("{rating:.1}"),
+	}
+}
+
+/// Full-size pictures take about 15 MB each once decoded, so they get their own
+/// cache, which is freed when another game is opened.
+pub(super) fn screenshots(game: &Game, files: &[PathBuf], width: f32) -> impl IntoElement {
+	let id = SharedString::from(format!("screenshots-{}", game.package));
+	v_flex()
+		.image_cache(retain_all(id))
+		.gap_2()
+		.children(files.iter().enumerate().map(|(ix, path)| {
+			let (title, files) = (game.name.clone(), files.to_vec());
+			div()
+				.id(("screenshot", ix))
+				.cursor_pointer()
+				.on_click(move |_, window, cx| {
+					ScreenshotViewer::open(title.clone(), files.clone(), ix, window, cx)
+				})
+				.child(
+					img(path.clone())
+						.w(px(width))
+						.h(px(width * 0.5625))
+						.rounded(px(6.))
+						.object_fit(ObjectFit::Cover),
+				)
+		}))
+}
+
+pub(super) fn web_link(id: &'static str, label: String, url: String) -> impl IntoElement {
+	let tip = url.clone();
+	Button::new(id)
+		.label(label)
+		.link()
+		.small()
+		.px_0()
+		.tooltip(tip)
+		.on_click(move |_, _, cx| cx.open_url(&url))
+}
+
+pub(super) fn linked_text(id: &'static str, text: String, theme: &Theme) -> impl IntoElement {
+	let ranges = find_links(&text);
+	let urls: Vec<String> = ranges.iter().map(|r| text[r.clone()].to_owned()).collect();
+	let style = HighlightStyle {
+		color: Some(theme.link),
+		underline: Some(UnderlineStyle {
+			thickness: px(1.),
+			color: Some(theme.link),
+			wavy: false,
+		}),
+		..Default::default()
+	};
+	let styled = StyledText::new(text).with_highlights(ranges.iter().map(|r| (r.clone(), style)));
+	InteractiveText::new(id, styled).on_click(ranges, move |ix, _, cx| cx.open_url(&urls[ix]))
 }
 
 #[cfg(test)]

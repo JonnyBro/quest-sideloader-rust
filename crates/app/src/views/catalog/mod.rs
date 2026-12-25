@@ -9,6 +9,7 @@ use rust_i18n::t;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -25,7 +26,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use quest_sideloader_core::catalog::{Catalog, Game, MirrorHealth};
+use quest_sideloader_core::catalog::{
+	Catalog, Game, GameInfo, Mirror, MirrorHealth, find_links, meta_search_url,
+};
 use quest_sideloader_core::contribute::{Candidate, Reason, find_candidates};
 use quest_sideloader_core::mirror_key::KeyStatus;
 use quest_sideloader_core::{CatalogStatus, Command, Engine, format_bytes};
@@ -197,8 +200,7 @@ pub struct CatalogView {
 	/// Popularity rank of each game, `#1` being the most downloaded.
 	ranks: Vec<Option<u32>>,
 	status: CatalogStatus,
-	mirror: Option<String>,
-	mirror_id: Option<String>,
+	mirror: Option<Mirror>,
 	health: Option<MirrorHealth>,
 	installed: Option<Installed>,
 	updates: usize,
@@ -214,6 +216,9 @@ pub struct CatalogView {
 	hidden: HashSet<String>,
 	show_hidden: bool,
 	selected: Option<usize>,
+	/// Store info of the selected game, with its package.
+	info: Option<(String, Arc<GameInfo>)>,
+	info_loading: bool,
 	rows: Vec<usize>,
 	rows_dirty: bool,
 	list_scroll: UniformListScrollHandle,
@@ -254,7 +259,6 @@ impl CatalogView {
 			ranks: Vec::new(),
 			status: CatalogStatus::Idle,
 			mirror: None,
-			mirror_id: None,
 			health: None,
 			installed: None,
 			updates: 0,
@@ -270,6 +274,8 @@ impl CatalogView {
 			hidden: HashSet::new(),
 			show_hidden: false,
 			selected: None,
+			info: None,
+			info_loading: false,
 			rows: Vec::new(),
 			rows_dirty: true,
 			list_scroll: UniformListScrollHandle::new(),
@@ -325,18 +331,20 @@ impl CatalogView {
 		cx.notify();
 	}
 
-	pub fn set_mirror(&mut self, mirror: Option<(String, String)>, cx: &mut Context<Self>) {
-		let (id, name) = mirror.unzip();
-		if self.mirror_id != id {
+	pub fn set_mirror(&mut self, mirror: Option<Mirror>, cx: &mut Context<Self>) {
+		if self.mirror.as_ref().map(|m| &m.id) != mirror.as_ref().map(|m| &m.id) {
 			self.health = None;
 		}
-		self.mirror_id = id;
-		self.mirror = name;
+		self.mirror = mirror;
 		cx.notify();
 	}
 
 	pub fn set_health(&mut self, health: MirrorHealth, cx: &mut Context<Self>) {
-		if self.mirror_id.as_ref() == Some(&health.mirror_id) {
+		if self
+			.mirror
+			.as_ref()
+			.is_some_and(|m| m.id == health.mirror_id)
+		{
 			self.health = Some(health);
 			cx.notify();
 		}
@@ -540,7 +548,10 @@ impl CatalogView {
 	}
 
 	fn select(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
-		self.selected = index;
+		if self.selected != index {
+			self.selected = index;
+			self.request_info();
+		}
 		if let Some(position) = index.and_then(|i| self.rows.iter().position(|&r| r == i)) {
 			let line = match self.layout {
 				Layout::List => position,
@@ -550,6 +561,38 @@ impl CatalogView {
 				.scroll_to_item(line, ScrollStrategy::Nearest);
 		}
 		cx.notify();
+	}
+
+	fn selected_package(&self) -> Option<&String> {
+		let game = self.catalog.as_ref()?.games.get(self.selected?)?;
+		Some(&game.package)
+	}
+
+	fn request_info(&mut self) {
+		let package = self.selected_package().cloned();
+		if package.is_some() && self.info.as_ref().map(|(p, _)| p) == package.as_ref() {
+			return;
+		}
+		self.info = None;
+		let known = self.mirror.as_ref().is_some_and(|m| m.has_game_info());
+		let package = package.filter(|_| known);
+		self.info_loading = package.is_some();
+		if let Some(package) = package {
+			self.engine.send(Command::GameInfo(package));
+		}
+	}
+
+	pub fn set_game_info(
+		&mut self,
+		package: String,
+		info: Option<Arc<GameInfo>>,
+		cx: &mut Context<Self>,
+	) {
+		if self.selected_package() == Some(&package) {
+			self.info = info.map(|info| (package, info));
+			self.info_loading = false;
+			cx.notify();
+		}
 	}
 
 	fn toggle(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -671,7 +714,12 @@ impl CatalogView {
 			}),
 			_ => synced,
 		};
-		let subtitle: Vec<String> = self.mirror.iter().cloned().chain(state).collect();
+		let subtitle: Vec<String> = self
+			.mirror
+			.iter()
+			.map(|m| m.name.clone())
+			.chain(state)
+			.collect();
 		let mut header = PageHeader::new(t!("tab.catalog"));
 		if !subtitle.is_empty() {
 			header = header.subtitle(subtitle.join(" / "));

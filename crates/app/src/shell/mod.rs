@@ -262,12 +262,7 @@ impl Shell {
 		let catalog = cx.new(|cx| {
 			let mut view = CatalogView::new(engine.clone(), window, cx);
 			view.set_prefs(&ui.catalog);
-			view.set_mirror(
-				settings
-					.active_mirror()
-					.map(|m| (m.id.clone(), m.name.clone())),
-				cx,
-			);
+			view.set_mirror(settings.active_mirror().cloned(), cx);
 			view.set_no_upload(no_upload(&settings, &copies), cx);
 			view.set_marks(
 				settings.favorite_games.iter().cloned().collect(),
@@ -612,6 +607,20 @@ impl Shell {
 		window.push_notification(note, cx);
 	}
 
+	/// Clicking it opens Downloads; there it would only repeat the list.
+	fn notify_queued(&self, task: &TaskSnapshot, window: &mut Window, cx: &mut Context<Self>) {
+		if self.tab == Tab::Downloads {
+			return;
+		}
+		let shell = cx.entity().downgrade();
+		let note = Notification::info(t!("app.download_queued"))
+			.title(task.title.clone())
+			.on_click(move |_, window, cx| {
+				let _ = shell.update(cx, |this, cx| this.set_tab(Tab::Downloads, window, cx));
+			});
+		window.push_notification(note, cx);
+	}
+
 	fn select(&mut self, serial: Option<String>, cx: &mut Context<Self>) {
 		self.selected = serial.clone();
 		let info = serial.as_ref().and_then(|s| self.infos.get(s)).cloned();
@@ -671,10 +680,7 @@ impl Shell {
 	}
 
 	fn sync_catalog_settings(&mut self, cx: &mut Context<Self>) {
-		let mirror = self
-			.settings
-			.active_mirror()
-			.map(|m| (m.id.clone(), m.name.clone()));
+		let mirror = self.settings.active_mirror().cloned();
 		let no_upload = no_upload(&self.settings, &self.copies);
 		let held = held_updates(&self.settings);
 		let favorites = self.settings.favorite_games.iter().cloned().collect();

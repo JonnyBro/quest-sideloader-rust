@@ -90,6 +90,38 @@ impl State {
 		self.start_downloads();
 	}
 
+	pub(super) fn fetch_game_info(&mut self, package: String) {
+		if let Some(previous) = self.game_info.take() {
+			previous.abort();
+		}
+		let known = self
+			.settings
+			.active_mirror()
+			.is_some_and(|m| m.has_game_info());
+		if !known {
+			return;
+		}
+		let (dir, sink) = (self.paths.game_info_dir(), self.sink.clone());
+		let job = tokio::spawn(async move {
+			let language = rust_i18n::locale().to_string();
+			let send = |info| {
+				sink.emit(Event::GameInfo {
+					package: package.clone(),
+					info,
+				})
+			};
+			let partial = |info| send(Some(Arc::new(info)));
+			match crate::catalog::game_info(&dir, &package, &language, partial).await {
+				Ok(info) => send(Some(Arc::new(info))),
+				Err(e) => {
+					tracing::debug!("no store info for {package}: {e}");
+					send(None);
+				}
+			}
+		});
+		self.game_info = Some(job.abort_handle());
+	}
+
 	pub(super) fn start_contribution(&mut self, serial: String, package: String, name: String) {
 		// A renamed copy is re-signed by us; it must never reach the mirror.
 		if crate::rename::KeyStore::new(self.paths.signing_dir()).has(&package) {

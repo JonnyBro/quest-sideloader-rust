@@ -595,6 +595,7 @@ pub(crate) mod tests {
 			name: "test".into(),
 			kind: MirrorKind::Http { base_uri: base },
 			password: "aGk=".into(),
+			page_url: None,
 		}
 	}
 
@@ -700,6 +701,7 @@ pub(crate) mod tests {
 				base_uri: "https://go.srcdl1.xyz/".into(),
 			},
 			password: "aGk=".into(),
+			page_url: None,
 		};
 		let dir = tempfile::tempdir().unwrap();
 		let result = fetcher
@@ -733,6 +735,7 @@ pub(crate) mod tests {
 				remote: "vrp".into(),
 			},
 			password: "aGk=".into(),
+			page_url: None,
 		};
 		let dest = dir.path().join("meta.7z");
 

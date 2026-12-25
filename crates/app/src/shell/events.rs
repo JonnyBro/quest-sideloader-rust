@@ -190,6 +190,10 @@ impl Shell {
 			Event::MirrorHealth(health) => {
 				self.catalog.update(cx, |c, cx| c.set_health(health, cx));
 			}
+			Event::GameInfo { package, info } => {
+				self.catalog
+					.update(cx, |c, cx| c.set_game_info(package, info, cx));
+			}
 			Event::CatalogStatus(status) => {
 				self.catalog.update(cx, |c, cx| c.set_status(status, cx));
 			}
@@ -237,11 +241,12 @@ impl Shell {
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) {
-		let was_finished = self
-			.tasks
-			.iter()
-			.find(|t| t.id == task.id)
-			.is_some_and(|t| t.state.is_finished());
+		let known = self.tasks.iter().find(|t| t.id == task.id);
+		let is_new = known.is_none();
+		let was_finished = known.is_some_and(|t| t.state.is_finished());
+		if is_new && task.kind == TaskKind::Download && !task.state.is_finished() {
+			self.notify_queued(&task, window, cx);
+		}
 		let finished = task.state.is_finished() && !was_finished;
 		if finished {
 			self.forget_review(task.id, window, cx);

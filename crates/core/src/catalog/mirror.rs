@@ -6,6 +6,7 @@ use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
 
 use super::CatalogError;
+use super::links::is_page_template;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
@@ -27,6 +28,10 @@ pub struct Mirror {
 	pub kind: MirrorKind,
 	/// Archive password, base64-encoded as in VRP configs.
 	pub password: String,
+	/// Address of a game's page on the mirror's site, with `{package}` or
+	/// `{release}` in it.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub page_url: Option<String>,
 }
 
 impl Mirror {
@@ -62,6 +67,7 @@ impl Mirror {
 				base_uri: config.base_uri,
 			},
 			password: config.password,
+			page_url: None,
 		};
 		mirror.validate()?;
 		Ok(mirror)
@@ -72,6 +78,13 @@ impl Mirror {
 			return Err(CatalogError::Config(t!("mir.needs_name").into_owned()));
 		}
 		self.archive_password()?;
+		if self
+			.page_url
+			.as_deref()
+			.is_some_and(|url| !is_page_template(url))
+		{
+			return Err(CatalogError::Config(t!("mir.bad_page_url").into_owned()));
+		}
 		match &self.kind {
 			MirrorKind::Http { base_uri } => {
 				let url = reqwest::Url::parse(base_uri).map_err(|e| {
@@ -150,6 +163,7 @@ mod tests {
 				remote: "VRP".into(),
 			},
 			password: "aGk=".into(),
+			page_url: None,
 		};
 		#[derive(Serialize, Deserialize)]
 		struct Wrap {

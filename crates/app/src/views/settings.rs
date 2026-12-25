@@ -19,7 +19,7 @@ use quest_sideloader_core::rename::KeyStore;
 use quest_sideloader_core::settings::{Language, MAX_CONCURRENT_DOWNLOADS, SpeedUnit, Theme};
 use quest_sideloader_core::{AppPaths, Command, Engine, Settings};
 
-use crate::dialogs::mirror::{self, MirrorForm};
+use crate::dialogs::mirror::{self, MirrorForm, PageUrlForm};
 use crate::icons::AppIcon;
 use jonny_rust_ui::appearance::AppearanceSettings;
 use jonny_rust_ui::settings::{Section, Setting, SettingsPage, segments};
@@ -746,6 +746,34 @@ impl SettingsView {
 						.text_color(theme.muted_foreground)
 						.child(mirror::describe(m)),
 				)
+				.child({
+					let mirror = m.clone();
+					let view = cx.entity().downgrade();
+					Button::new(("mirror-page", ix))
+						.icon(Icon::new(IconName::Globe))
+						.ghost()
+						.xsmall()
+						.tooltip(t!("mir.page_url"))
+						.on_click(move |_, window, cx| {
+							cx.stop_propagation();
+							let (view, id) = (view.clone(), mirror.id.clone());
+							PageUrlForm::open(
+								mirror.clone(),
+								move |page_url, _, cx| {
+									let _ = view.update(cx, |this, cx| {
+										if let Some(m) =
+											this.draft.mirrors.iter_mut().find(|m| m.id == id)
+										{
+											m.page_url = page_url.clone();
+										}
+										cx.notify();
+									});
+								},
+								window,
+								cx,
+							);
+						})
+				})
 				.child(
 					Button::new(("remove-mirror", ix))
 						.icon(Icon::from(AppIcon::Trash))

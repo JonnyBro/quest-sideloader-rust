@@ -951,6 +951,10 @@ app.task_failed:
   en: "Failed: %{title}"
   ru: "Ошибка: %{title}"
   uk: "Помилка: %{title}"
+app.download_queued:
+  en: "Added to downloads. Click to see the progress."
+  ru: "Добавлено в загрузки. Нажмите, чтобы посмотреть прогресс."
+  uk: "Додано до завантажень. Натисніть, щоб переглянути прогрес."
 app.settings_saved:
   en: "Settings saved"
   ru: "Настройки сохранены"
@@ -1371,6 +1375,46 @@ lib.on_headset:
   en: "On headset"
   ru: "На шлеме"
   uk: "На шоломі"
+lib.mirror_page:
+  en: "Page on the mirror's site"
+  ru: "Страница на сайте зеркала"
+  uk: "Сторінка на сайті дзеркала"
+lib.meta_page:
+  en: "Page in the Meta store"
+  ru: "Страница в магазине Meta"
+  uk: "Сторінка в магазині Meta"
+lib.rating:
+  en: "Rating"
+  ru: "Рейтинг"
+  uk: "Рейтинг"
+lib.rating_value:
+  en: "%{rating} of 5 (ratings: %{n})"
+  ru: "%{rating} из 5 (оценок: %{n})"
+  uk: "%{rating} з 5 (оцінок: %{n})"
+lib.genres:
+  en: "Genres"
+  ru: "Жанры"
+  uk: "Жанри"
+lib.description:
+  en: "Description"
+  ru: "Описание"
+  uk: "Опис"
+lib.previous_screenshot:
+  en: "Previous screenshot"
+  ru: "Предыдущий скриншот"
+  uk: "Попередній знімок екрана"
+lib.next_screenshot:
+  en: "Next screenshot"
+  ru: "Следующий скриншот"
+  uk: "Наступний знімок екрана"
+lib.info_loading:
+  en: "Loading the description..."
+  ru: "Загрузка описания..."
+  uk: "Завантаження опису..."
+lib.meta_search:
+  en: "Find in the Meta store"
+  ru: "Найти в магазине Meta"
+  uk: "Знайти в магазині Meta"
 lib.note:
   en: "Note"
   ru: "Заметка"
@@ -1575,6 +1619,18 @@ mir.archive_password_hint:
   en: "base64 archive password"
   ru: "пароль архивов в base64"
   uk: "пароль архівів у base64"
+mir.page_url:
+  en: "Game page"
+  ru: "Страница игры"
+  uk: "Сторінка гри"
+mir.page_url_hint:
+  en: "Optional. {package} and {release} are replaced with the game's package and release name."
+  ru: "Необязательно. Вместо {package} и {release} подставятся пакет и имя релиза игры."
+  uk: "Необов'язково. Замість {package} і {release} підставляться пакет та назва релізу гри."
+mir.apply:
+  en: "Apply"
+  ru: "Применить"
+  uk: "Застосувати"
 mir.add:
   en: "Add"
   ru: "Добавить"
