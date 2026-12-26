@@ -291,6 +291,8 @@ pub(super) fn spawn_restore(
 }
 
 /// Keeps going if the app has no saves.
+/// The app is removed right after this, so a backup without its saves is an
+/// error, not a warning.
 async fn backup_if_any(
 	tracker: &Tracker,
 	device: &Device,
@@ -309,8 +311,19 @@ async fn backup_if_any(
 	)
 	.await
 	{
-		Ok(backup) => Ok(Some(backup)),
+		Ok(backup) => match backup
+			.meta
+			.skipped
+			.iter()
+			.find(|p| saves::looks_like_save(p))
+		{
+			Some(file) => Err(t!("hs.saves_would_be_lost", file = file).into_owned()),
+			None => Ok(Some(backup)),
+		},
 		Err(SaveError::NothingToBackUp(_)) => Ok(None),
+		Err(SaveError::Unreadable(file)) => {
+			Err(t!("hs.saves_would_be_lost", file = file).into_owned())
+		}
 		Err(e) => Err(t!("hs.backup_failed", error = e).into_owned()),
 	}
 }
@@ -501,6 +514,59 @@ mod tests {
 			"the installed version's saves are backed up"
 		);
 		assert_eq!(backups[0].meta.version_code, Some(3));
+	}
+
+	#[test]
+	fn keeps_the_app_when_its_saves_cannot_be_read() {
+		const SAVE: &str = "/sdcard/Android/data/com.example.game/files/save.dat";
+		const OTHER: &str = "/sdcard/Android/data/com.example.game/files/options.txt";
+		let rt = tokio::runtime::Runtime::new().unwrap();
+		// With and without another file that can be backed up.
+		for files in [vec![SAVE], vec![SAVE, OTHER]] {
+			let fake = rt.block_on(FakeAdb::start());
+			{
+				let mut rec = fake.recorded.lock().unwrap();
+				rec.device_files = files
+					.iter()
+					.map(|p| ((*p).to_owned(), b"data".to_vec()))
+					.collect();
+				rec.unreadable = vec![SAVE.into()];
+				rec.run_as_refused = true;
+			}
+			let dir = tempfile::tempdir().unwrap();
+			let paths = AppPaths::under(dir.path().join("app"));
+			let engine = Engine::start_with_adb_port(
+				paths.clone(),
+				Settings::defaults_for(&paths),
+				std::sync::Arc::new(|| {}),
+				fake.port,
+			)
+			.unwrap();
+			let uninstall = |back_up| {
+				engine.send(Command::Uninstall {
+					serial: "SER1".into(),
+					app: AppInfo {
+						package: "com.example.game".into(),
+						name: "Game".into(),
+						version_code: None,
+					},
+					back_up,
+					remove_obb: false,
+				});
+				wait_finished(&engine, None)
+			};
+			let removed = || {
+				let rec = fake.recorded.lock().unwrap();
+				rec.shell.iter().any(|c| c.starts_with("pm uninstall"))
+			};
+
+			let failed = uninstall(true);
+			assert!(matches!(failed.state, TaskState::Failed(_)), "{failed:?}");
+			assert!(!removed(), "the app stays");
+
+			assert_eq!(uninstall(false).state, TaskState::Done);
+			assert!(removed(), "without a backup it can still be removed");
+		}
 	}
 
 	#[test]

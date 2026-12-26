@@ -303,6 +303,10 @@ hs.backing_up:
   en: "Backing up saves"
   ru: "Бэкап сохранений"
   uk: "Резервне копіювання збережень"
+hs.saves_would_be_lost:
+  en: "Nothing was removed: %{file} can only be read by the game itself, so a backup would miss it. To remove the game anyway, uninstall it with \"Back up saves first\" turned off."
+  ru: "Ничего не удалено: %{file} может читать только сама игра, в бэкап этот файл не попадет. Если игра все равно не нужна, удалите ее с выключенным \"Сначала сделать бэкап сохранений\"."
+  uk: "Нічого не видалено: %{file} може читати лише сама гра, у резервну копію цей файл не потрапить. Якщо гра все одно не потрібна, видаліть її з вимкненим \"Спершу зробити резервну копію збережень\"."
 hs.backup_failed:
   en: "couldn't back up the saves, so nothing was removed: %{error}"
   ru: "не удалось сделать бэкап сохранений, поэтому ничего не удалено: %{error}"
@@ -655,6 +659,14 @@ err.private_restore:
   en: "the app didn't accept its private data back: %{error}"
   ru: "приложение не приняло обратно свои приватные данные: %{error}"
   uk: "застосунок не прийняв назад свої приватні дані: %{error}"
+err.saves_unreadable:
+  en: "the headset doesn't let the app read the game's files, for example %{file}"
+  ru: "шлем не дает прочитать файлы игры, например %{file}"
+  uk: "шолом не дає прочитати файли гри, наприклад %{file}"
+err.headset_full:
+  en: "the headset ran out of space"
+  ru: "на шлеме закончилось место"
+  uk: "на шоломі закінчилося місце"
 err.restore_incomplete:
   en: "after restoring, some files are missing on the headset or have the wrong size (%{count}), for example %{file}"
   ru: "после восстановления части файлов нет на шлеме или у них не тот размер (%{count}), например %{file}"

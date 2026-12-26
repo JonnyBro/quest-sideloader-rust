@@ -79,6 +79,8 @@ pub struct Recorded {
 	pub unreadable: Vec<String>,
 	/// The app isn't debuggable, so `run-as` refuses.
 	pub run_as_refused: bool,
+	/// `tar` runs out of space while unpacking.
+	pub headset_full: bool,
 	/// Third-party packages and their version codes, for `pm list packages`.
 	pub installed: Vec<(String, u64)>,
 	/// `(part of the command, stdout)`, checked before anything else. A part
@@ -209,6 +211,12 @@ async fn try_serve(s: &mut TcpStream, rec: &Shared) -> std::io::Result<()> {
 				// `Device::push` into Android/data or obb ends with `mv TMP DEST`.
 				if command.starts_with("mkdir -p ") {
 					apply_move(command, &mut rec.lock().unwrap().pushed);
+				}
+				if command.contains("tar -xf") && rec.lock().unwrap().headset_full {
+					s.write_all(&packet(2, b"tar: write: No space left on device\n"))
+						.await?;
+					s.write_all(&packet(3, &[1])).await?;
+					return Ok(());
 				}
 				if command.contains("run-as ") {
 					let (refused, data) = {

@@ -27,6 +27,11 @@ pub enum SaveError {
 	},
 	#[error("{}", rust_i18n::t!("err.no_saves", app = .0))]
 	NothingToBackUp(String),
+	/// The app has files, but none of them could be read.
+	#[error("{}", rust_i18n::t!("err.saves_unreadable", file = .0))]
+	Unreadable(String),
+	#[error("{}", rust_i18n::t!("err.headset_full"))]
+	HeadsetFull,
 	#[error("{}", rust_i18n::t!("err.not_installed", app = .0))]
 	NotInstalled(String),
 	#[error("{}", rust_i18n::t!("err.private_restore", error = .0))]
@@ -133,8 +138,20 @@ fn is_rebuilt(relative: &str) -> bool {
 }
 
 /// Scratch folders on the headset for moving private data through `run-as`.
-const BACKUP_TMP: &str = "/sdcard/backup_tmp";
-const RESTORE_TMP: &str = "/sdcard/restore_tmp";
+/// One per package: several backups run at once, and each deletes its own.
+fn backup_tmp(package: &str) -> String {
+	format!("/sdcard/backup_tmp-{package}")
+}
+
+fn restore_tmp(package: &str) -> String {
+	format!("/sdcard/restore_tmp-{package}")
+}
+
+/// The exit code can't tell: `tar` also fails on links, which shared storage
+/// doesn't take.
+fn ran_out_of_space(stderr: &str) -> bool {
+	stderr.contains("No space left")
+}
 
 fn relative_files(files: &[(String, u64)], remote_root: &str) -> Vec<(String, String, u64)> {
 	files
@@ -181,7 +198,7 @@ async fn stage_private_data(
 	package: &str,
 ) -> Result<(Vec<(String, String, u64)>, Access), SaveError> {
 	let q = |s: &str| shell_words::quote(s).into_owned();
-	let tmp = format!("{BACKUP_TMP}/{package}");
+	let tmp = backup_tmp(package);
 	let src = q(&format!("/data/data/{package}"));
 	let access = if device.has_root().await {
 		Access::Root
@@ -193,14 +210,16 @@ async fn stage_private_data(
 		.expect("root or run-as");
 	let out = device
 		.shell(&format!(
-			"rm -rf {root}; mkdir -p {tmp}; {read} | tar -xf - -C {tmp}",
-			root = q(BACKUP_TMP),
+			"rm -rf {tmp}; mkdir -p {tmp}; {read} | tar -xf - -C {tmp}",
 			tmp = q(&tmp),
 		))
 		.await?;
 	if access == Access::RunAs && out.stderr.contains("run-as:") {
 		tracing::debug!(%package, stderr = %out.stderr.trim(), "no private data (run-as refused)");
 		return Ok((Vec::new(), Access::None));
+	}
+	if ran_out_of_space(&out.stderr) {
+		return Err(SaveError::HeadsetFull);
 	}
 	let files = device.list_files(&tmp).await?;
 	Ok((relative_files(&files, &tmp), access))
@@ -230,7 +249,10 @@ pub async fn back_up(
 	let shared = relative_files(&device.list_files(&shared_root).await?, &shared_root);
 	let private = stage_private_data(device, package).await;
 	let cleanup = async {
-		let _ = device.shell(&format!("rm -rf {BACKUP_TMP}")).await;
+		let tmp = backup_tmp(package);
+		let _ = device
+			.shell(&format!("rm -rf {}", shell_words::quote(&tmp)))
+			.await;
 	};
 	let (private, access) = match private {
 		Ok(private) => private,
@@ -298,7 +320,11 @@ pub async fn back_up(
 	let kept = |remote: &String| !skipped.contains(remote);
 	if pulls.len() == skipped.len() {
 		let _ = tokio::fs::remove_dir_all(&staging).await;
-		return Err(SaveError::NothingToBackUp(package.to_owned()));
+		let file = skipped
+			.iter()
+			.find(|p| looks_like_save(p))
+			.unwrap_or(&skipped[0]);
+		return Err(SaveError::Unreadable(file.clone()));
 	}
 
 	let meta = BackupMeta {
@@ -358,8 +384,8 @@ pub async fn restore(
 		let staged = Staged::new(&private, old, package)?;
 		let private = staged.path();
 		let q = |s: &str| shell_words::quote(s).into_owned();
-		let tmp = format!("{RESTORE_TMP}/{package}");
-		let _ = device.shell(&format!("rm -rf {}", q(RESTORE_TMP))).await;
+		let tmp = restore_tmp(package);
+		let _ = device.shell(&format!("rm -rf {}", q(&tmp))).await;
 		let root = device.has_root().await;
 		let pushed = device.push(private, &tmp, progress).await;
 		let dest = format!("/data/data/{package}");
@@ -381,8 +407,11 @@ pub async fn restore(
 				.map_err(SaveError::from),
 			Err(e) => Err(e.into()),
 		};
-		let _ = device.shell(&format!("rm -rf {}", q(RESTORE_TMP))).await;
+		let _ = device.shell(&format!("rm -rf {}", q(&tmp))).await;
 		let out = result?;
+		if ran_out_of_space(&out.stderr) {
+			return Err(SaveError::HeadsetFull);
+		}
 		if out.stderr.contains("run-as:") || (root && !out.success()) {
 			return Err(SaveError::PrivateRestore(out.stderr.trim().to_owned()));
 		}
@@ -687,15 +716,15 @@ mod tests {
 			),
 			// Where `run-as ... tar` would have copied the private data.
 			(
-				"/sdcard/backup_tmp/com.a.b/shared_prefs/prefs.xml".into(),
+				"/sdcard/backup_tmp-com.a.b/shared_prefs/prefs.xml".into(),
 				b"<x/>".to_vec(),
 			),
 			(
-				"/sdcard/backup_tmp/com.a.b/shared_prefs/com.a.b.v2.playerprefs.xml".into(),
+				"/sdcard/backup_tmp-com.a.b/shared_prefs/com.a.b.v2.playerprefs.xml".into(),
 				b"<prefs/>".to_vec(),
 			),
 			(
-				"/sdcard/backup_tmp/com.a.b/code_cache/x.dex".into(),
+				"/sdcard/backup_tmp-com.a.b/code_cache/x.dex".into(),
 				b"dex".to_vec(),
 			),
 		];
@@ -729,7 +758,7 @@ mod tests {
 			);
 			assert_eq!(
 				rec.shell.last().unwrap(),
-				"rm -rf /sdcard/backup_tmp",
+				"rm -rf /sdcard/backup_tmp-com.a.b",
 				"scratch folder removed"
 			);
 		}
@@ -743,8 +772,8 @@ mod tests {
 				pushed,
 				[
 					"/sdcard/Android/data/com.a.b/files/save.dat",
-					"/sdcard/restore_tmp/com.a.b/shared_prefs/com.a.b.v2.playerprefs.xml",
-					"/sdcard/restore_tmp/com.a.b/shared_prefs/prefs.xml"
+					"/sdcard/restore_tmp-com.a.b/shared_prefs/com.a.b.v2.playerprefs.xml",
+					"/sdcard/restore_tmp-com.a.b/shared_prefs/prefs.xml"
 				]
 			);
 			assert!(
@@ -752,7 +781,10 @@ mod tests {
 					.iter()
 					.any(|c| c.contains("| run-as com.a.b tar -xf - -C /data/data/com.a.b"))
 			);
-			assert_eq!(rec.shell.last().unwrap(), "rm -rf /sdcard/restore_tmp");
+			assert_eq!(
+				rec.shell.last().unwrap(),
+				"rm -rf /sdcard/restore_tmp-com.a.b"
+			);
 		}
 
 		fake.recorded.lock().unwrap().pushed.clear();
@@ -767,8 +799,8 @@ mod tests {
 				pushed,
 				[
 					"/sdcard/Android/data/com.a.b.copy/files/save.dat",
-					"/sdcard/restore_tmp/com.a.b.copy/shared_prefs/com.a.b.copy.v2.playerprefs.xml",
-					"/sdcard/restore_tmp/com.a.b.copy/shared_prefs/prefs.xml"
+					"/sdcard/restore_tmp-com.a.b.copy/shared_prefs/com.a.b.copy.v2.playerprefs.xml",
+					"/sdcard/restore_tmp-com.a.b.copy/shared_prefs/prefs.xml"
 				]
 			);
 			assert!(
@@ -825,6 +857,31 @@ mod tests {
 		assert!(partial.dir.join("data/files/save.dat").exists());
 		assert!(!partial.dir.join("data/files/locked.bin").exists());
 
+		{
+			let mut rec = fake.recorded.lock().unwrap();
+			rec.device_files
+				.retain(|(path, _)| path.ends_with("/locked.bin"));
+		}
+		let err = back_up(&device, dir.path(), "com.a.b", "Game", Some(5), &|_| {})
+			.await
+			.unwrap_err();
+		assert!(matches!(err, SaveError::Unreadable(_)), "{err:?}");
+
+		{
+			let mut rec = fake.recorded.lock().unwrap();
+			rec.run_as_refused = false;
+			rec.headset_full = true;
+		}
+		let err = back_up(&device, dir.path(), "com.a.b", "Game", Some(5), &|_| {})
+			.await
+			.unwrap_err();
+		assert!(matches!(err, SaveError::HeadsetFull), "{err:?}");
+		let err = restore(&device, &backup, "com.a.b", &|_| {})
+			.await
+			.unwrap_err();
+		assert!(matches!(err, SaveError::HeadsetFull), "{err:?}");
+
+		fake.recorded.lock().unwrap().headset_full = false;
 		fake.recorded.lock().unwrap().device_files.clear();
 		let err = back_up(&device, dir.path(), "com.empty.x", "Empty", None, &|_| {})
 			.await
