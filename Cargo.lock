@@ -5287,7 +5287,7 @@ dependencies = [
 
 [[package]]
 name = "quest-sideloader"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "chrono",
  "directories",
@@ -5309,7 +5309,7 @@ dependencies = [
 
 [[package]]
 name = "quest-sideloader-core"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "apk-info",
  "base64 0.23.1",
