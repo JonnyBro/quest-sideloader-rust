@@ -16,7 +16,7 @@ use quest_sideloader_core::adb::RemoteEntry;
 use quest_sideloader_core::adb::browse::{STORAGE_ROOT, in_storage, join, valid_name};
 use quest_sideloader_core::{Command, Engine, format_bytes};
 
-use super::text_editor::{TextEditor, TextEditorEvent};
+use super::text_editor::{TextEditor, TextEditorEvent, confirm_discard};
 use crate::icons::AppIcon;
 use crate::widgets::{Confirm, ScrollList, centered, confirm, format_date, prompt_name};
 use jonny_rust_ui::table::{framed_table, table_head, table_row};
@@ -31,6 +31,8 @@ const OWNER_W: f32 = 110.;
 pub struct FilesView {
 	engine: Rc<Engine>,
 	serial: Option<String>,
+	/// The hardware serial, the same over USB and Wi-Fi.
+	headset: String,
 	path: String,
 	/// `None` while the folder loads.
 	entries: Option<Result<Vec<RemoteEntry>, String>>,
@@ -55,6 +57,7 @@ impl FilesView {
 		Self {
 			engine,
 			serial: None,
+			headset: String::new(),
 			path: STORAGE_ROOT.to_owned(),
 			entries: None,
 			requested: None,
@@ -141,6 +144,17 @@ impl FilesView {
 		cx.notify();
 	}
 
+	pub fn set_headset(&mut self, headset: String, serial: &str, cx: &mut Context<Self>) {
+		if let Some((editor, _)) = &self.editor {
+			editor.update(cx, |e, cx| e.follow(&headset, serial, cx));
+		}
+		self.headset = headset;
+	}
+
+	pub fn editor(&self) -> Option<&Entity<TextEditor>> {
+		self.editor.as_ref().map(|(e, _)| e)
+	}
+
 	pub fn ensure_loaded(&mut self) {
 		let current = self.serial.clone().map(|s| (s, self.path.clone()));
 		if self.entries.is_none() && self.requested != current {
@@ -199,6 +213,36 @@ impl FilesView {
 			.collect()
 	}
 
+	/// Uploads and downloads replace files that have the same name.
+	fn confirm_replace(
+		&self,
+		taken: &[String],
+		command: Command,
+		window: &mut Window,
+		cx: &mut App,
+	) {
+		if taken.is_empty() {
+			self.engine.send(command);
+			return;
+		}
+		let mut names = taken.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+		if taken.len() > 5 {
+			names.push_str("...");
+		}
+		confirm(
+			&self.engine,
+			Confirm {
+				title: t!("files.replace_title").into_owned(),
+				text: t!("files.replace_text", names = names).into_owned(),
+				ok: t!("files.replace_ok").into_owned(),
+				danger: true,
+			},
+			command,
+			window,
+			cx,
+		);
+	}
+
 	fn pull(&self, paths: Vec<String>, cx: &mut Context<Self>) {
 		let Some(serial) = self.serial.clone() else {
 			return;
@@ -212,15 +256,24 @@ impl FilesView {
 			multiple: false,
 			prompt: None,
 		});
-		let engine = self.engine.clone();
-		cx.spawn(async move |_, _| {
+		let this = cx.entity().downgrade();
+		cx.spawn(async move |_, cx| {
 			if let Ok(Ok(Some(mut dirs))) = dest.await
 				&& let Some(dest) = dirs.pop()
 			{
-				engine.send(Command::PullFiles {
+				let taken: Vec<String> = paths
+					.iter()
+					.filter_map(|p| p.rsplit('/').next())
+					.filter(|name| dest.join(name).exists())
+					.map(str::to_owned)
+					.collect();
+				let command = Command::PullFiles {
 					serial,
 					paths,
 					dest,
+				};
+				let _ = this.update_in(cx, |this, window, cx| {
+					this.confirm_replace(&taken, command, window, cx)
 				});
 			}
 		})
@@ -259,11 +312,26 @@ impl FilesView {
 			&& !local.is_empty()
 			&& self.writable()
 		{
-			self.engine.send(Command::PushFiles {
+			// Shared storage ignores the case of names.
+			let key = |name: &str| {
+				if in_storage(&self.path) {
+					name.to_lowercase()
+				} else {
+					name.to_owned()
+				}
+			};
+			let there: HashSet<String> = self.listed().iter().map(|e| key(&e.name)).collect();
+			let taken: Vec<String> = local
+				.iter()
+				.filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned()))
+				.filter(|name| there.contains(&key(name)))
+				.collect();
+			let command = Command::PushFiles {
 				serial,
 				local,
 				dir: self.path.clone(),
-			});
+			};
+			self.confirm_replace(&taken, command, window, cx);
 		}
 	}
 
@@ -400,8 +468,25 @@ impl FilesView {
 		) {
 			return;
 		}
-		let engine = self.engine.clone();
-		let editor = cx.new(|cx| TextEditor::file(engine, serial, path, window, cx));
+		// Out of sight here means it belongs to another headset.
+		if let Some((editor, _)) = &self.editor
+			&& editor.read(cx).unsaved(cx)
+		{
+			let view = cx.entity().downgrade();
+			confirm_discard(
+				move |window, cx| {
+					let _ = view.update(cx, |this, cx| {
+						this.editor = None;
+						this.edit(window, cx);
+					});
+				},
+				window,
+				cx,
+			);
+			return;
+		}
+		let (engine, headset) = (self.engine.clone(), self.headset.clone());
+		let editor = cx.new(|cx| TextEditor::file(engine, (serial, headset), path, window, cx));
 		let subscription = cx.subscribe(&editor, |this, _, event, cx| match event {
 			TextEditorEvent::Close => {
 				this.editor = None;
@@ -420,14 +505,16 @@ impl FilesView {
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) {
-		if let Some((editor, _)) = &self.editor {
+		if let Some((editor, _)) = &self.editor
+			&& self.serial.as_deref() == Some(editor.read(cx).serial())
+		{
 			editor.update(cx, |e, cx| e.set_text(path, result, window, cx));
 		}
 	}
 
-	pub fn editor_written(&mut self, path: &str, ok: bool, cx: &mut Context<Self>) {
+	pub fn editor_written(&mut self, serial: &str, path: &str, ok: bool, cx: &mut Context<Self>) {
 		if let Some((editor, _)) = &self.editor {
-			editor.update(cx, |e, cx| e.written(path, ok, cx));
+			editor.update(cx, |e, cx| e.written(serial, path, ok, cx));
 		}
 	}
 
@@ -936,7 +1023,9 @@ fn file_menu(
 
 impl Render for FilesView {
 	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-		if let Some((editor, _)) = &self.editor {
+		if let Some((editor, _)) = &self.editor
+			&& self.serial.as_deref() == Some(editor.read(cx).serial())
+		{
 			return div().size_full().child(editor.clone()).into_any_element();
 		}
 		let body = match &self.entries {

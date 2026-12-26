@@ -76,7 +76,7 @@ pub(super) fn matches_loosely(key: &(String, String), search: &str) -> bool {
 		&& (key.0.contains(&wanted) || (wanted.chars().count() >= 2 && key.1.starts_with(&wanted)))
 }
 
-/// Ranks packages by their best download score, like androidsideloader;
+/// Ranks packages by their best download score;
 /// every release of a package gets the package's rank, and a score of 0 none.
 pub(super) fn popularity_ranks(games: &[Game]) -> Vec<Option<u32>> {
 	let mut best: HashMap<&str, f64> = HashMap::new();

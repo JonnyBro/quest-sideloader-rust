@@ -379,6 +379,18 @@ files.delete_many:
   en: "Selected items: %{n}. They will be deleted for good, with everything inside them."
   ru: "Выбрано: %{n}. Они будут удалены насовсем, вместе со всем содержимым."
   uk: "Вибрано: %{n}. Їх буде видалено назавжди, разом з усім вмістом."
+files.replace_title:
+  en: "Replace files?"
+  ru: "Заменить файлы?"
+  uk: "Замінити файли?"
+files.replace_text:
+  en: "Already in that folder: %{names}. Files with the same names will be replaced, and that can't be undone."
+  ru: "В этой папке уже есть: %{names}. Файлы с такими же именами будут заменены, отменить это нельзя."
+  uk: "У цій теці вже є: %{names}. Файли з такими самими іменами буде замінено, скасувати це не можна."
+files.replace_ok:
+  en: "Replace"
+  ru: "Заменить"
+  uk: "Замінити"
 hs.battery:
   en: "Battery"
   ru: "Батарея"
@@ -959,6 +971,18 @@ app.settings_saved:
   en: "Settings saved"
   ru: "Настройки сохранены"
   uk: "Налаштування збережено"
+app.close_title:
+  en: "Close the app?"
+  ru: "Закрыть программу?"
+  uk: "Закрити програму?"
+app.close_tasks:
+  en: "Some tasks are still running: %{n}. Closing stops them. An unfinished download can be resumed later."
+  ru: "Еще идут задачи: %{n}. Если закрыть программу, они прервутся. Недокачанную загрузку можно будет продолжить."
+  uk: "Ще виконуються завдання: %{n}. Якщо закрити програму, вони перервуться. Недокачане завантаження можна буде продовжити."
+app.close_edits:
+  en: "Some file edits aren't saved to the headset yet and will be lost."
+  ru: "Часть правок в файлах еще не сохранена на шлем, они пропадут."
+  uk: "Частину правок у файлах ще не збережено на шолом, вони зникнуть."
 hs.backup_first:
   en: "Back up saves first"
   ru: "Сначала сделать бэкап сохранений"
@@ -3051,6 +3075,18 @@ edit.not_prefs:
   en: "The file doesn't read as settings, fix it as text first"
   ru: "Файл не читается как настройки, сначала поправьте его текстом"
   uk: "Файл не читається як налаштування, спершу виправте його текстом"
+edit.discard_title:
+  en: "Discard unsaved changes?"
+  ru: "Закрыть без сохранения?"
+  uk: "Закрити без збереження?"
+edit.discard_text:
+  en: "The open file has changes that aren't saved to the headset. They will be lost."
+  ru: "В открытом файле есть правки, которые не сохранены на шлем. Они пропадут."
+  uk: "У відкритому файлі є правки, які не збережено на шолом. Вони зникнуть."
+edit.discard_ok:
+  en: "Discard"
+  ru: "Не сохранять"
+  uk: "Не зберігати"
 edit.col_name:
   en: "Name"
   ru: "Имя"

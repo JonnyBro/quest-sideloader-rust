@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
@@ -121,6 +121,8 @@ pub struct Shell {
 	adb_prompted: bool,
 	reviews: VecDeque<PendingReview>,
 	review_open: Option<TaskId>,
+	/// The question before closing the window is on screen.
+	close_asked: bool,
 	/// Renamed copies made here; they get a badge and lead the restore list.
 	copies: HashSet<String>,
 	app_update: Option<AppRelease>,
@@ -231,8 +233,12 @@ impl Shell {
 			let shell = cx.entity().downgrade();
 			move |window, cx| {
 				let bounds = window.window_bounds();
-				let _ = shell.update(cx, |this, cx| this.save_ui(bounds, cx));
-				true
+				shell
+					.update(cx, |this, cx| {
+						this.save_ui(bounds, cx);
+						this.may_close(window, cx)
+					})
+					.unwrap_or(true)
 			}
 		});
 		if let Some(problem) = load_error {
@@ -380,6 +386,7 @@ impl Shell {
 			adb_prompted: false,
 			reviews: VecDeque::new(),
 			review_open: None,
+			close_asked: false,
 			copies,
 			app_update: None,
 			update_downloading: false,
@@ -432,17 +439,23 @@ impl Shell {
 	fn open_welcome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		let shell = cx.entity().downgrade();
 		welcome::Welcome::open(
-			self.engine.clone(),
 			self.settings.clone(),
 			self.paths.default_downloads_dir(),
-			move |outcome, _, cx| {
-				if outcome == welcome::Outcome::OpenMirrors {
-					let _ = shell.update(cx, |this, cx| {
+			move |outcome, picked, _, cx| {
+				let _ = shell.update(cx, |this, cx| {
+					// The rest may have changed meanwhile: installing adb sets its path.
+					let mut settings = this.settings.clone();
+					settings.theme = picked.theme;
+					settings.language = picked.language;
+					settings.downloads_dir = picked.downloads_dir;
+					settings.normalize();
+					this.engine.send(Command::SaveSettings(settings));
+					if outcome == welcome::Outcome::OpenMirrors {
 						this.tab = Tab::Settings;
 						this.settings_view.update(cx, |s, cx| s.open_mirrors(cx));
 						cx.notify();
-					});
-				}
+					}
+				});
 			},
 			window,
 			cx,
@@ -557,6 +570,46 @@ impl Shell {
 			}
 		});
 		checks
+	}
+
+	/// Asks first when closing would stop tasks or lose edits.
+	fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+		let running = self.active_tasks().count();
+		let edits = self.headset.read(cx).has_unsaved_edits(cx);
+		if running == 0 && !edits {
+			return true;
+		}
+		if self.close_asked && window.has_active_dialog(cx) {
+			return false;
+		}
+		self.close_asked = true;
+		let mut text = Vec::new();
+		if running > 0 {
+			text.push(t!("app.close_tasks", n = running).into_owned());
+		}
+		if edits {
+			text.push(t!("app.close_edits").into_owned());
+		}
+		let text = text.join(" ");
+		let shell = cx.entity().downgrade();
+		window.open_alert_dialog(cx, move |alert, _, _| {
+			let shell = shell.clone();
+			alert
+				.title(t!("app.close_title").into_owned())
+				.description(text.clone())
+				.confirm()
+				.ok_text(t!("common.close").into_owned())
+				.cancel_text(t!("common.cancel").into_owned())
+				.ok_variant(ButtonVariant::Danger)
+				.on_ok(|_, _, cx| {
+					cx.quit();
+					true
+				})
+				.on_close(move |_, _, cx| {
+					let _ = shell.update(cx, |this, _| this.close_asked = false);
+				})
+		});
+		false
 	}
 
 	fn save_ui(&self, bounds: WindowBounds, cx: &App) {

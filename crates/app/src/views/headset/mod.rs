@@ -37,7 +37,7 @@ use quest_sideloader_core::{AppInfo, Command, Engine, format_bytes};
 use serde::{Deserialize, Serialize};
 
 use super::files::FilesView;
-use super::text_editor::{TextEditor, TextEditorEvent};
+use super::text_editor::{TextEditor, TextEditorEvent, confirm_discard};
 use crate::icons::AppIcon;
 use crate::ui_state::HeadsetPrefs;
 use crate::widgets::{
@@ -219,8 +219,8 @@ impl HeadsetView {
 		cx.notify();
 	}
 
+	/// The editor stays: a headset that comes back shows it with its edits.
 	pub fn clear(&mut self, cx: &mut Context<Self>) {
-		self.editor = None;
 		self.selected_apps.clear();
 		self.serial = None;
 		self.info = None;
@@ -232,7 +232,6 @@ impl HeadsetView {
 
 	pub fn set_info(&mut self, serial: &str, info: Option<DeviceInfo>, cx: &mut Context<Self>) {
 		if self.serial.as_deref() != Some(serial) {
-			self.editor = None;
 			self.selected_apps.clear();
 			self.serial = Some(serial.to_owned());
 			self.details = None;
@@ -241,7 +240,34 @@ impl HeadsetView {
 				.update(cx, |f, cx| f.set_serial(Some(serial.to_owned()), cx));
 		}
 		self.info = info;
+		if let Some(headset) = self.hardware_serial() {
+			if let Some((editor, _)) = &self.editor {
+				editor.update(cx, |e, cx| e.follow(&headset, serial, cx));
+			}
+			self.files
+				.update(cx, |f, cx| f.set_headset(headset, serial, cx));
+		}
 		cx.notify();
+	}
+
+	/// The same over USB and Wi-Fi, unlike the adb serial.
+	fn hardware_serial(&self) -> Option<String> {
+		let id = self.info.as_ref()?.serial.trim();
+		if id.is_empty() {
+			self.serial.clone()
+		} else {
+			Some(id.to_owned())
+		}
+	}
+
+	/// Edits the headset doesn't have yet, in either editor.
+	pub fn has_unsaved_edits(&self, cx: &App) -> bool {
+		let pending = |editor: &Entity<TextEditor>| {
+			let editor = editor.read(cx);
+			editor.saving() || editor.unsaved(cx)
+		};
+		self.editor.as_ref().is_some_and(|(e, _)| pending(e))
+			|| self.files.read(cx).editor().is_some_and(pending)
 	}
 
 	pub fn set_root(&mut self, allowed: bool, cx: &mut Context<Self>) {
@@ -264,11 +290,29 @@ impl HeadsetView {
 	}
 
 	fn open_editor(&mut self, app: AppInfo, window: &mut Window, cx: &mut Context<Self>) {
-		let Some(serial) = self.serial.clone() else {
+		let (Some(serial), Some(headset)) = (self.serial.clone(), self.hardware_serial()) else {
 			return;
 		};
+		// Out of sight here means it belongs to another headset.
+		if let Some((editor, _)) = &self.editor
+			&& editor.read(cx).unsaved(cx)
+		{
+			let view = cx.entity().downgrade();
+			confirm_discard(
+				move |window, cx| {
+					let app = app.clone();
+					let _ = view.update(cx, |this, cx| {
+						this.editor = None;
+						this.open_editor(app, window, cx);
+					});
+				},
+				window,
+				cx,
+			);
+			return;
+		}
 		let engine = self.engine.clone();
-		let editor = cx.new(|cx| TextEditor::game(engine, serial, app, window, cx));
+		let editor = cx.new(|cx| TextEditor::game(engine, (serial, headset), app, window, cx));
 		let subscription = cx.subscribe(&editor, |this, _, event, cx| match event {
 			TextEditorEvent::Close => {
 				this.editor = None;
@@ -280,11 +324,11 @@ impl HeadsetView {
 		cx.notify();
 	}
 
-	fn editor_for(&self, serial: &str) -> Option<&Entity<TextEditor>> {
+	fn editor_for(&self, serial: &str, cx: &App) -> Option<&Entity<TextEditor>> {
 		self.editor
 			.as_ref()
 			.map(|(e, _)| e)
-			.filter(|_| self.serial.as_deref() == Some(serial))
+			.filter(|e| e.read(cx).serial() == serial)
 	}
 
 	pub fn set_save_files(
@@ -294,7 +338,7 @@ impl HeadsetView {
 		result: Result<Vec<quest_sideloader_core::save_edit::SaveFile>, String>,
 		cx: &mut Context<Self>,
 	) {
-		if let Some(editor) = self.editor_for(serial).cloned() {
+		if let Some(editor) = self.editor_for(serial, cx).cloned() {
 			editor.update(cx, |e, cx| {
 				if e.package() == Some(package) {
 					e.set_files(result, cx);
@@ -311,7 +355,7 @@ impl HeadsetView {
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) {
-		if let Some(editor) = self.editor_for(serial).cloned() {
+		if let Some(editor) = self.editor_for(serial, cx).cloned() {
 			editor.update(cx, |e, cx| e.set_text(path, result.clone(), window, cx));
 		}
 		if self.serial.as_deref() == Some(serial) {
@@ -321,13 +365,11 @@ impl HeadsetView {
 	}
 
 	pub fn save_written(&mut self, serial: &str, path: &str, ok: bool, cx: &mut Context<Self>) {
-		if let Some(editor) = self.editor_for(serial).cloned() {
-			editor.update(cx, |e, cx| e.written(path, ok, cx));
+		if let Some((editor, _)) = &self.editor {
+			editor.update(cx, |e, cx| e.written(serial, path, ok, cx));
 		}
-		if self.serial.as_deref() == Some(serial) {
-			self.files
-				.update(cx, |f, cx| f.editor_written(path, ok, cx));
-		}
+		self.files
+			.update(cx, |f, cx| f.editor_written(serial, path, ok, cx));
 	}
 
 	pub fn set_listing(
@@ -565,13 +607,14 @@ impl Render for HeadsetView {
 		if self.info.is_none() {
 			return centered(t!("hs.loading").into_owned(), cx);
 		}
-		let body = match self.section {
-			Section::Apps if self.editor.is_some() => self
-				.editor
-				.as_ref()
-				.map(|(e, _)| e.clone().into_any_element())
-				.unwrap_or_else(|| div().into_any_element()),
-			Section::Apps => {
+		let editor = self
+			.serial
+			.as_deref()
+			.and_then(|serial| self.editor_for(serial, cx))
+			.cloned();
+		let body = match (self.section, editor) {
+			(Section::Apps, Some(editor)) => editor.into_any_element(),
+			(Section::Apps, None) => {
 				// The badge stays longest, the package goes first.
 				let fit = fit_columns(
 					table_width(window, px(0.), cx).as_f32(),
@@ -581,9 +624,9 @@ impl Render for HeadsetView {
 				self.app_cols = [fit[0], fit[1], fit[2], fit[3]];
 				self.apps_section(cx)
 			}
-			Section::Device => self.device_section(window, cx),
-			Section::Tools => self.tools_section(cx),
-			Section::Backups => {
+			(Section::Device, _) => self.device_section(window, cx),
+			(Section::Tools, _) => self.tools_section(cx),
+			(Section::Backups, _) => {
 				let fit = fit_columns(
 					table_width(window, px(0.), cx).as_f32(),
 					NAME_MIN + 16. + BACKUP_ACTIONS_W,
@@ -592,7 +635,7 @@ impl Render for HeadsetView {
 				self.backup_cols = [fit[0], fit[1], fit[2]];
 				self.backups_section(cx)
 			}
-			Section::Files => {
+			(Section::Files, _) => {
 				self.files.update(cx, |f, _| f.ensure_loaded());
 				self.files.clone().into_any_element()
 			}

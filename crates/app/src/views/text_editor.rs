@@ -4,7 +4,7 @@
 use rust_i18n::t;
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::input::{Editor, EditorState, Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
@@ -32,13 +32,15 @@ pub enum TextEditorEvent {
 pub struct TextEditor {
 	engine: Rc<Engine>,
 	serial: String,
+	/// The hardware serial: `serial` changes when the headset moves to Wi-Fi.
+	headset: String,
 	/// The game whose files are listed; `None` edits the one open file.
 	app: Option<AppInfo>,
 	files: Option<Result<Vec<SaveFile>, String>>,
 	open: Option<String>,
 	/// What the headset has, to tell whether there is anything to save.
 	loaded: Option<Result<String, String>>,
-	saving: bool,
+	saving: Option<Saving>,
 	editor: Entity<EditorState>,
 	/// Folders of the tree the user folded, by group and path.
 	collapsed: std::collections::HashSet<String>,
@@ -51,6 +53,15 @@ pub struct TextEditor {
 	/// Outlives the table, which is rebuilt after every add or removal.
 	prefs_bar: PrefsBar,
 }
+
+/// What was sent to the headset; typing goes on meanwhile.
+struct Saving {
+	serial: String,
+	path: String,
+	text: String,
+}
+
+type Then = Rc<dyn Fn(&mut TextEditor, &mut Context<TextEditor>)>;
 
 struct PrefsBar {
 	search: Entity<InputState>,
@@ -75,31 +86,31 @@ impl EventEmitter<TextEditorEvent> for TextEditor {}
 impl TextEditor {
 	pub fn game(
 		engine: Rc<Engine>,
-		serial: String,
+		(serial, headset): (String, String),
 		app: AppInfo,
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) -> Self {
-		let mut this = Self::empty(engine, serial, Some(app), window, cx);
+		let mut this = Self::empty(engine, (serial, headset), Some(app), window, cx);
 		this.reload_list();
 		this
 	}
 
 	pub fn file(
 		engine: Rc<Engine>,
-		serial: String,
+		(serial, headset): (String, String),
 		path: String,
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) -> Self {
-		let mut this = Self::empty(engine, serial, None, window, cx);
+		let mut this = Self::empty(engine, (serial, headset), None, window, cx);
 		this.open(path, cx);
 		this
 	}
 
 	fn empty(
 		engine: Rc<Engine>,
-		serial: String,
+		(serial, headset): (String, String),
 		app: Option<AppInfo>,
 		window: &mut Window,
 		cx: &mut Context<Self>,
@@ -107,11 +118,12 @@ impl TextEditor {
 		Self {
 			engine,
 			serial,
+			headset,
 			app,
 			files: None,
 			open: None,
 			loaded: None,
-			saving: false,
+			saving: None,
 			collapsed: Default::default(),
 			table: None,
 			as_text: false,
@@ -169,6 +181,67 @@ impl TextEditor {
 
 	pub fn package(&self) -> Option<&str> {
 		self.app.as_ref().map(|a| a.package.as_str())
+	}
+
+	pub fn serial(&self) -> &str {
+		&self.serial
+	}
+
+	/// The same headset under another adb serial: carry on there.
+	pub fn follow(&mut self, headset: &str, serial: &str, cx: &mut Context<Self>) {
+		if self.headset != headset || self.serial == serial {
+			return;
+		}
+		self.serial = serial.to_owned();
+		if self.files.is_none() {
+			self.reload_list();
+		}
+		if self.loaded.is_none()
+			&& let Some(path) = self.open.clone()
+		{
+			self.open(path, cx);
+		}
+	}
+
+	/// The open file has edits that were neither saved nor sent.
+	pub fn unsaved(&self, cx: &App) -> bool {
+		self.changed(cx)
+			&& !self.saving.as_ref().is_some_and(|s| {
+				self.open.as_deref() == Some(s.path.as_str())
+					&& self.editor.read(cx).value().as_ref() == s.text.as_str()
+			})
+	}
+
+	pub fn saving(&self) -> bool {
+		self.saving.is_some()
+	}
+
+	/// Runs `then`, asking first when it would lose edits.
+	fn leave(&mut self, then: Then, window: &mut Window, cx: &mut Context<Self>) {
+		if !self.unsaved(cx) {
+			then(self, cx);
+			return;
+		}
+		let view = cx.entity().downgrade();
+		confirm_discard(
+			move |_, cx| {
+				let _ = view.update(cx, |this, cx| then(this, cx));
+			},
+			window,
+			cx,
+		);
+	}
+
+	fn pick(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+		// Reading a file that is still being written could show the old text.
+		if self.saving.as_ref().is_some_and(|s| s.path == path) {
+			return;
+		}
+		self.leave(
+			Rc::new(move |this, cx| this.open(path.clone(), cx)),
+			window,
+			cx,
+		);
 	}
 
 	fn reload_list(&mut self) {
@@ -452,13 +525,15 @@ impl TextEditor {
 			.into_any_element()
 	}
 
-	pub fn written(&mut self, path: &str, ok: bool, cx: &mut Context<Self>) {
-		if self.open.as_deref() != Some(path) {
+	pub fn written(&mut self, serial: &str, path: &str, ok: bool, cx: &mut Context<Self>) {
+		let Some(saved) = self
+			.saving
+			.take_if(|s| s.serial == serial && s.path == path)
+		else {
 			return;
-		}
-		self.saving = false;
-		if ok {
-			let text = self.editor.read(cx).value().to_string();
+		};
+		if ok && self.open.as_deref() == Some(path) && matches!(self.loaded, Some(Ok(_))) {
+			let text = saved.text;
 			// The engine keeps the first version it overwrote and drops it once
 			// the file is back to it; this follows the same rule.
 			if self.original.is_none()
@@ -498,11 +573,15 @@ impl TextEditor {
 		let Some(path) = self.open.clone() else {
 			return;
 		};
-		self.saving = true;
 		let (serial, text) = (
 			self.serial.clone(),
 			self.editor.read(cx).value().to_string(),
 		);
+		self.saving = Some(Saving {
+			serial: serial.clone(),
+			path: path.clone(),
+			text: text.clone(),
+		});
 		self.engine.send(match &self.app {
 			Some(app) => Command::WriteSaveFile {
 				serial,
@@ -626,9 +705,9 @@ impl TextEditor {
 							.cursor_pointer()
 							.when(selected, |d| d.bg(theme.list_active))
 							.hover(|s| s.bg(theme.list_hover))
-							.on_click(
-								cx.listener(move |this, _, _, cx| this.open(path.clone(), cx)),
-							)
+							.on_click(cx.listener(move |this, _, window, cx| {
+								this.pick(path.clone(), window, cx)
+							}))
 							.child(
 								div()
 									.flex_1()
@@ -652,6 +731,29 @@ impl TextEditor {
 		}
 		list.into_any_element()
 	}
+}
+
+/// Asks before unsaved edits are thrown away.
+pub fn confirm_discard(
+	on_ok: impl Fn(&mut Window, &mut App) + 'static,
+	window: &mut Window,
+	cx: &mut App,
+) {
+	let on_ok = Rc::new(on_ok);
+	window.open_alert_dialog(cx, move |alert, _, _| {
+		let on_ok = on_ok.clone();
+		alert
+			.title(t!("edit.discard_title").into_owned())
+			.description(t!("edit.discard_text").into_owned())
+			.confirm()
+			.ok_text(t!("edit.discard_ok").into_owned())
+			.cancel_text(t!("common.cancel").into_owned())
+			.ok_variant(ButtonVariant::Danger)
+			.on_ok(move |_, window, cx| {
+				on_ok(window, cx);
+				true
+			})
+	});
 }
 
 impl PrefsBar {
@@ -800,7 +902,9 @@ impl Render for TextEditor {
 					.label(back)
 					.ghost()
 					.small()
-					.on_click(cx.listener(|_, _, _, cx| cx.emit(TextEditorEvent::Close))),
+					.on_click(cx.listener(|this, _, window, cx| {
+						this.leave(Rc::new(|_, cx| cx.emit(TextEditorEvent::Close)), window, cx)
+					})),
 			)
 			.child(
 				div()
@@ -858,12 +962,16 @@ impl Render for TextEditor {
 					.ghost()
 					.small()
 					.tooltip(t!("edit.reload"))
-					.on_click(cx.listener(|this, _, _, cx| {
-						this.reload_list();
-						if let Some(path) = this.open.clone() {
-							this.open(path, cx);
-						}
-						cx.notify();
+					.disabled(self.saving())
+					.on_click(cx.listener(|this, _, window, cx| {
+						let reload: Then = Rc::new(|this, cx| {
+							this.reload_list();
+							if let Some(path) = this.open.clone() {
+								this.open(path, cx);
+							}
+							cx.notify();
+						});
+						this.leave(reload, window, cx);
 					})),
 			)
 			.child(
@@ -871,8 +979,8 @@ impl Render for TextEditor {
 					.label(t!("edit.save"))
 					.primary()
 					.small()
-					.loading(self.saving)
-					.disabled(!changed || self.saving || bad_values)
+					.loading(self.saving())
+					.disabled(!changed || self.saving() || bad_values)
 					.tooltip(hint)
 					.on_click(cx.listener(|this, _, _, cx| this.save(cx))),
 			);

@@ -217,7 +217,9 @@ impl SettingsView {
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) -> bool {
-		mirror::remove_unused_rclone_configs(&settings.mirrors, &self.rclone_dir);
+		// A mirror added but not saved yet needs its config too.
+		let used = [settings.mirrors.as_slice(), &self.draft.mirrors].concat();
+		mirror::remove_unused_rclone_configs(&used, &self.rclone_dir);
 		if self.is_dirty() && !self.saving {
 			// Saved elsewhere (a theme pick, "don't ask again"); keep the edits.
 			self.draft.theme = settings.theme;
@@ -226,6 +228,24 @@ impl SettingsView {
 			self.draft.update_ignored = settings.update_ignored.clone();
 			self.draft.favorite_games = settings.favorite_games.clone();
 			self.draft.hidden_games = settings.hidden_games.clone();
+			// The tool installer sets these. The inputs write into the draft.
+			let text = |path: &Option<PathBuf>| {
+				path.as_ref()
+					.map(|p| p.display().to_string())
+					.unwrap_or_default()
+			};
+			for (input, new, old) in [
+				(&self.adb_path, &settings.adb_path, &self.saved.adb_path),
+				(
+					&self.rclone_path,
+					&settings.rclone_path,
+					&self.saved.rclone_path,
+				),
+			] {
+				if new != old {
+					input.update(cx, |input, cx| input.set_value(text(new), window, cx));
+				}
+			}
 			self.saved = settings;
 		} else {
 			self.saved = settings.clone();

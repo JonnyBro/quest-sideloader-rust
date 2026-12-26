@@ -8,8 +8,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme, Selectable, Sizable, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use quest_sideloader_core::Settings;
 use quest_sideloader_core::settings::{Language, Theme};
-use quest_sideloader_core::{Command, Engine, Settings};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Step {
@@ -24,12 +24,11 @@ pub enum Outcome {
 	OpenMirrors,
 }
 
-type OnClose = Rc<dyn Fn(Outcome, &mut Window, &mut App)>;
+type OnClose = Rc<dyn Fn(Outcome, Settings, &mut Window, &mut App)>;
 
-/// Shown while there is no settings file yet. Closing it any way saves the
-/// settings, so it doesn't come back.
+/// Shown while there is no settings file yet. Closing it any way hands the
+/// choices to `on_close`, which saves them, so it doesn't come back.
 pub struct Welcome {
-	engine: Rc<Engine>,
 	step: Step,
 	draft: Settings,
 	default_downloads: PathBuf,
@@ -40,10 +39,9 @@ pub struct Welcome {
 
 impl Welcome {
 	pub fn open(
-		engine: Rc<Engine>,
 		settings: Settings,
 		default_downloads: PathBuf,
-		on_close: impl Fn(Outcome, &mut Window, &mut App) + 'static,
+		on_close: impl Fn(Outcome, Settings, &mut Window, &mut App) + 'static,
 		window: &mut Window,
 		cx: &mut App,
 	) {
@@ -59,7 +57,6 @@ impl Welcome {
 					}
 				});
 			Self {
-				engine,
 				step: Step::Look,
 				draft: settings,
 				default_downloads,
@@ -83,10 +80,8 @@ impl Welcome {
 		if settings.downloads_dir.as_os_str().is_empty() {
 			settings.downloads_dir = self.default_downloads.clone();
 		}
-		settings.normalize();
-		self.engine.send(Command::SaveSettings(settings));
 		window.close_dialog(cx);
-		(self.on_close)(outcome, window, cx);
+		(self.on_close)(outcome, settings, window, cx);
 	}
 
 	fn set_theme(&mut self, theme: Theme, window: &mut Window, cx: &mut Context<Self>) {
