@@ -73,11 +73,24 @@ pub fn gzipped(path: &str) -> bool {
 	path.to_ascii_lowercase().ends_with(".gz")
 }
 
-/// A local file of its own for each write: two editors may save at once.
-pub(crate) fn temp_text_file(prefix: &str) -> std::path::PathBuf {
+/// Differs for every job, so jobs running at once don't share files.
+fn job_id() -> String {
 	static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 	let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-	std::env::temp_dir().join(format!("{prefix}-{}-{n}.txt", std::process::id()))
+	format!("{}-{n}", std::process::id())
+}
+
+/// A local file of its own for each write: two editors may save at once.
+pub(crate) fn temp_text_file(prefix: &str) -> std::path::PathBuf {
+	std::env::temp_dir().join(format!("{prefix}-{}.txt", job_id()))
+}
+
+/// Makes `staging`, and drops what cancelled uploads left behind a day ago.
+fn prepare_staging(staging: &str) -> String {
+	format!(
+		"find /data/local/tmp -maxdepth 1 -name 'qsr-upload*' -mmin +1440 -exec rm -rf {{}} + 2>/dev/null; \
+		rm -rf {staging}; mkdir -p {staging}"
+	)
 }
 
 /// Where `local`, one of [`temp_text_file`], waits on the headset.
@@ -344,20 +357,15 @@ impl Device {
 		if !self.writes_as_root(&[dir]).await? {
 			return self.push(local, &join(dir, name), progress).await;
 		}
-		let staged = join(UPLOAD_STAGING, name);
-		self.shell(&format!(
-			"rm -rf {staged}; mkdir -p {UPLOAD_STAGING}",
-			staged = shell_words::quote(&staged)
-		))
-		.await?;
+		let staging = format!("{UPLOAD_STAGING}-{}", job_id());
+		let staged = join(&staging, name);
+		self.shell(&prepare_staging(&staging)).await?;
 		let pushed = self.push(local, &staged, progress).await;
 		let result = match pushed {
 			Ok(()) => self.place_staged(&staged, dir, name).await,
 			Err(e) => Err(e),
 		};
-		let _ = self
-			.shell(&super::su(&format!("rm -rf {UPLOAD_STAGING}")))
-			.await;
+		let _ = self.shell(&super::su(&format!("rm -rf {staging}"))).await;
 		result
 	}
 
@@ -657,6 +665,15 @@ mod tests {
 		assert!(!removable("/data/data"));
 		assert!(!removable("/data/data/../x"));
 		assert!(!removable("relative/path"));
+	}
+
+	#[test]
+	fn uploads_clean_only_their_own_folder() {
+		assert_ne!(job_id(), job_id());
+		let script = prepare_staging("/data/local/tmp/qsr-upload-1-2");
+		assert!(script.ends_with(
+			"rm -rf /data/local/tmp/qsr-upload-1-2; mkdir -p /data/local/tmp/qsr-upload-1-2"
+		));
 	}
 
 	#[test]
