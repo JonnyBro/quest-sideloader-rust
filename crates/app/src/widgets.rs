@@ -261,8 +261,6 @@ pub fn format_date(unix: u64) -> String {
 pub fn open_folder(path: &Path) {
 	let program = if cfg!(windows) {
 		"explorer"
-	} else if cfg!(target_os = "macos") {
-		"open"
 	} else {
 		"xdg-open"
 	};

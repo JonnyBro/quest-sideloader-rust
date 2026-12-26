@@ -16,8 +16,6 @@ pub fn platform() -> Option<&'static str> {
 		("linux", "x86_64") => "linux-amd64",
 		("linux", "aarch64") => "linux-arm64",
 		("linux", "arm") => "linux-arm-v7",
-		("macos", "x86_64") => "osx-amd64",
-		("macos", "aarch64") => "osx-arm64",
 		_ => return None,
 	})
 }

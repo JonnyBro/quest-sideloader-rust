@@ -77,7 +77,7 @@ fn location(mirror: &Mirror) -> Location<'_> {
 impl Fetcher {
 	pub fn new(rclone_path: Option<PathBuf>) -> Result<Self, CatalogError> {
 		Ok(Self {
-			rclone: rclone_path.unwrap_or_else(|| crate::paths::default_tool("rclone")),
+			rclone: rclone_path.unwrap_or_else(|| "rclone".into()),
 			limit: Arc::new(AtomicU64::new(0)),
 			parallel: Arc::new(AtomicU8::new(1)),
 			keys: MirrorKeys::default(),

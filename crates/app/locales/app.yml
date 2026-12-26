@@ -3104,9 +3104,9 @@ set.proxy_system:
   ru: "Системный"
   uk: "Системний"
 set.proxy_system_hint:
-  en: "Uses the HTTPS_PROXY and HTTP_PROXY environment variables if they are set, otherwise connects directly. On Windows and macOS, app updates and tool downloads also follow the system proxy settings, but mirrors only read the variables."
-  ru: "Берет прокси из переменных окружения HTTPS_PROXY и HTTP_PROXY, если они заданы. Иначе подключается напрямую. На Windows и macOS обновления приложения и загрузка инструментов учитывают еще и системные настройки прокси, а зеркала смотрят только на переменные."
-  uk: "Бере проксі зі змінних оточення HTTPS_PROXY і HTTP_PROXY, якщо їх задано. Інакше підключається напряму. На Windows і macOS оновлення застосунку та завантаження інструментів враховують ще й системні налаштування проксі, а дзеркала дивляться лише на змінні."
+  en: "Uses the HTTPS_PROXY and HTTP_PROXY environment variables if they are set, otherwise connects directly. On Windows, app updates and tool downloads also follow the system proxy settings, but mirrors only read the variables."
+  ru: "Берет прокси из переменных окружения HTTPS_PROXY и HTTP_PROXY, если они заданы. Иначе подключается напрямую. На Windows обновления приложения и загрузка инструментов учитывают еще и системные настройки прокси, а зеркала смотрят только на переменные."
+  uk: "Бере проксі зі змінних оточення HTTPS_PROXY і HTTP_PROXY, якщо їх задано. Інакше підключається напряму. На Windows оновлення застосунку та завантаження інструментів враховують ще й системні налаштування проксі, а дзеркала дивляться лише на змінні."
 set.proxy_address:
   en: "Address and port"
   ru: "Адрес и порт"

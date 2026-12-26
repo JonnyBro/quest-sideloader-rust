@@ -126,7 +126,7 @@ pub struct Shell {
 	app_update: Option<AppRelease>,
 	/// The installer of `app_update` is being downloaded.
 	update_downloading: bool,
-	/// Downloaded and checked; on Linux and macOS already swapped in.
+	/// Downloaded and checked; on Linux already swapped in.
 	update_ready: Option<ReadyUpdate>,
 	title: String,
 	tab: Tab,

@@ -23,12 +23,11 @@ pub fn supported() -> bool {
 	host_os().is_some()
 }
 
-/// Google only publishes x86-64 builds for Linux and Windows; the macOS one is universal.
+/// Google only publishes x86-64 builds for Linux and Windows.
 fn host_os() -> Option<&'static str> {
 	match (std::env::consts::OS, std::env::consts::ARCH) {
 		("windows", "x86_64" | "aarch64") => Some("windows"),
 		("linux", "x86_64") => Some("linux"),
-		("macos", _) => Some("macosx"),
 		_ => None,
 	}
 }

@@ -4,25 +4,6 @@ use directories::ProjectDirs;
 
 use crate::error::{Error, IoContext, Result};
 
-/// Apps started from Finder get a PATH without Homebrew's folders, so macOS
-/// tries those too.
-pub fn default_tool(name: &str) -> PathBuf {
-	#[cfg(target_os = "macos")]
-	{
-		let on_path = std::env::var_os("PATH")
-			.is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(name).is_file()));
-		if !on_path
-			&& let Some(found) = ["/opt/homebrew/bin", "/usr/local/bin"]
-				.iter()
-				.map(|dir| Path::new(dir).join(name))
-				.find(|candidate| candidate.is_file())
-		{
-			return found;
-		}
-	}
-	PathBuf::from(name)
-}
-
 /// A file with this name next to the executable turns on portable mode.
 /// Debug builds are always portable, to stay away from the installed app's data.
 pub const PORTABLE_MARKER: &str = "portable.txt";

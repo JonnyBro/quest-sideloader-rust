@@ -1,5 +1,5 @@
 //! Whether a newer release of the app is out on GitHub, and updating to it:
-//! with the installer on Windows, by swapping files on Linux and macOS.
+//! with the installer on Windows, by swapping files on Linux.
 
 use rust_i18n::t;
 use serde::Deserialize;
@@ -29,8 +29,6 @@ pub enum PackageKind {
 	Installer,
 	/// `tar.gz` with the binary, swapped in place.
 	LinuxArchive,
-	/// `zip` with the app bundle, swapped in place.
-	MacArchive,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,7 +153,6 @@ fn find_package(assets: &[Asset], kind: PackageKind) -> Option<UpdatePackage> {
 	let (platform, suffix) = match kind {
 		PackageKind::Installer => ("windows-x86_64", "-setup.exe"),
 		PackageKind::LinuxArchive => ("linux-x86_64", ".tar.gz"),
-		PackageKind::MacArchive => ("macos-universal", ".zip"),
 	};
 	let asset = assets
 		.iter()
@@ -185,16 +182,7 @@ fn self_update_kind() -> Option<PackageKind> {
 	if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
 		return writable(exe.parent()?).then_some(PackageKind::LinuxArchive);
 	}
-	if cfg!(target_os = "macos") {
-		return writable(mac_bundle(&exe)?.parent()?).then_some(PackageKind::MacArchive);
-	}
 	None
-}
-
-/// `.../Quest Sideloader.app` from `.../Quest Sideloader.app/Contents/MacOS/quest-sideloader`.
-fn mac_bundle(exe: &Path) -> Option<&Path> {
-	let bundle = exe.ancestors().nth(3)?;
-	(bundle.extension()? == "app").then_some(bundle)
 }
 
 fn writable(dir: &Path) -> bool {
@@ -241,21 +229,6 @@ pub async fn download(
 			.await
 			.map_err(|e| e.to_string())?
 		}
-		PackageKind::MacArchive => {
-			let exe = std::env::current_exe()
-				.and_then(|e| e.canonicalize())
-				.map_err(|e| e.to_string())?;
-			let bundle = mac_bundle(&exe)
-				.ok_or_else(|| t!("upd.no_bundle").into_owned())?
-				.to_path_buf();
-			tokio::task::spawn_blocking(move || {
-				let result = replace_bundle(&file, &bundle).map(|()| ReadyUpdate::Restart(exe));
-				let _ = std::fs::remove_file(&file);
-				result
-			})
-			.await
-			.map_err(|e| e.to_string())?
-		}
 	}
 }
 
@@ -291,65 +264,6 @@ fn binary_from_tar_gz(archive: &[u8]) -> Result<Vec<u8>, String> {
 		}
 	}
 	Err(t!("upd.no_binary").into_owned())
-}
-
-/// Unpacks the release zip next to `bundle` and swaps the bundles. The whole
-/// bundle goes, since its ad-hoc signature covers every file in it.
-fn replace_bundle(archive: &Path, bundle: &Path) -> Result<(), String> {
-	let parent = bundle.parent().ok_or("no folder")?;
-	let staging = parent.join(".quest-sideloader-update");
-	crate::platform_tools::extract(archive, &staging)?;
-	let result = (|| {
-		let new = find_bundle(&staging).ok_or_else(|| t!("upd.no_bundle").into_owned())?;
-		make_executable(&new.join("Contents").join("MacOS"));
-		let old = parent.join(".quest-sideloader-old.app");
-		let _ = std::fs::remove_dir_all(&old);
-		std::fs::rename(bundle, &old).map_err(|e| e.to_string())?;
-		if let Err(e) = std::fs::rename(&new, bundle) {
-			let _ = std::fs::rename(&old, bundle);
-			return Err(e.to_string());
-		}
-		let _ = std::fs::remove_dir_all(&old);
-		Ok(())
-	})();
-	let _ = std::fs::remove_dir_all(&staging);
-	result
-}
-
-/// In case the zip lost the executable bits.
-fn make_executable(dir: &Path) {
-	#[cfg(unix)]
-	for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-		use std::os::unix::fs::PermissionsExt;
-		let _ = std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(0o755));
-	}
-	#[cfg(not(unix))]
-	let _ = dir;
-}
-
-/// The zip holds `<release folder>/Quest Sideloader.app`.
-fn find_bundle(dir: &Path) -> Option<PathBuf> {
-	let has_app = |p: &Path| p.extension().is_some_and(|e| e == "app") && p.is_dir();
-	for entry in std::fs::read_dir(dir).ok()?.flatten() {
-		let path = entry.path();
-		if has_app(&path) {
-			return Some(path);
-		}
-		let inner = path
-			.is_dir()
-			.then(|| std::fs::read_dir(&path).ok())
-			.flatten();
-		if let Some(found) = inner
-			.into_iter()
-			.flatten()
-			.flatten()
-			.map(|e| e.path())
-			.find(|p| has_app(p))
-		{
-			return Some(found);
-		}
-	}
-	None
 }
 
 /// `v2.1.0`, `2.1` or `2.1.0-beta` as numbers; anything after `-` is ignored.
@@ -498,13 +412,5 @@ mod tests {
 		replace_binary(&archive, &exe).unwrap();
 		assert_eq!(std::fs::read(&exe).unwrap(), b"new binary");
 		assert!(!dir.path().join(".quest-sideloader.new").exists());
-	}
-
-	#[test]
-	fn finds_the_bundle_one_folder_down() {
-		let dir = tempfile::tempdir().unwrap();
-		let app = dir.path().join("release").join("Quest Sideloader.app");
-		std::fs::create_dir_all(app.join("Contents")).unwrap();
-		assert_eq!(find_bundle(dir.path()), Some(app));
 	}
 }

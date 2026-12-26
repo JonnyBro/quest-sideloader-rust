@@ -9,15 +9,11 @@ const PROGRAM: &str = if cfg!(windows) {
 	"scrcpy"
 };
 
-/// scrcpy from `PATH` (and Homebrew's folders on macOS), looked up once.
+/// scrcpy from `PATH`, looked up once.
 pub fn path() -> Option<&'static Path> {
 	static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
 	FOUND
 		.get_or_init(|| {
-			let program = crate::paths::default_tool(PROGRAM);
-			if program.is_absolute() {
-				return Some(program);
-			}
 			let dirs = std::env::var_os("PATH")?;
 			std::env::split_paths(&dirs)
 				.map(|dir| dir.join(PROGRAM))
