@@ -465,7 +465,7 @@ mod tests {
 			&apk,
 			&std::collections::HashMap::new(),
 			test_key(),
-			&|_, _| {},
+			&|_, _| true,
 		)
 		.unwrap();
 		let keys = KeyStore::new(dir.path().join("signing"));

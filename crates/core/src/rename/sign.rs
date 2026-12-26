@@ -32,6 +32,8 @@ pub enum SignError {
 	Zip { path: PathBuf, message: String },
 	#[error(transparent)]
 	Key(#[from] KeyError),
+	#[error("cancelled")]
+	Cancelled,
 }
 
 /// Old signatures, which would no longer match.
@@ -51,13 +53,13 @@ fn is_signature_file(name: &str) -> bool {
 }
 
 /// Entries in `replace` are stored uncompressed instead of the source's.
-/// `progress` gets `(done, total)` in bytes.
+/// `progress` gets `(done, total)` in bytes and returns false to stop.
 pub fn write_signed_apk(
 	source: &Path,
 	dest: &Path,
 	replace: &HashMap<String, Vec<u8>>,
 	key: &SigningKey,
-	progress: &dyn Fn(u64, u64),
+	progress: &dyn Fn(u64, u64) -> bool,
 ) -> Result<(), SignError> {
 	let io_src = |source_err| SignError::Io {
 		path: source.to_path_buf(),
@@ -102,7 +104,11 @@ pub fn write_signed_apk(
 	let done = std::cell::Cell::new(0u64);
 	let advance = |n: u64| {
 		done.set(done.get() + n);
-		progress(done.get(), total);
+		if progress(done.get(), total) {
+			Ok(())
+		} else {
+			Err(SignError::Cancelled)
+		}
 	};
 
 	// v1 needs every file's digest before anything is written.
@@ -117,7 +123,7 @@ pub fn write_signed_apk(
 				let mut entry = archive.by_index(*i).map_err(zip_err)?;
 				let size = entry.size();
 				let digest = hash_reader(&mut entry).map_err(io_src)?;
-				advance(size);
+				advance(size)?;
 				digest
 			}
 		};
@@ -184,7 +190,7 @@ pub fn write_signed_apk(
 		})
 		.map_err(write_err)?;
 		zip.copy(&mut entry).map_err(io_src)?;
-		advance(entry.compressed_size());
+		advance(entry.compressed_size())?;
 	}
 	for (name, data) in replace {
 		if !names.iter().any(|(_, n)| n == name) {
@@ -455,7 +461,8 @@ mod tests {
 		let replace = HashMap::from([("AndroidManifest.xml".to_owned(), b"new manifest".to_vec())]);
 		let last = std::cell::Cell::new((0, 0));
 		write_signed_apk(&source, &dest, &replace, test_key(), &|d, t| {
-			last.set((d, t))
+			last.set((d, t));
+			true
 		})
 		.unwrap();
 		let (done, total) = last.get();

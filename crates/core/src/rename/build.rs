@@ -5,6 +5,7 @@ use rust_i18n::t;
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use sha2::{Digest, Sha256};
 
@@ -50,6 +51,16 @@ pub enum BuildError {
 	Sign(#[from] SignError),
 	#[error(transparent)]
 	Key(#[from] KeyError),
+	#[error("cancelled")]
+	Cancelled,
+}
+
+fn check(cancel: &AtomicBool) -> Result<(), BuildError> {
+	if cancel.load(Ordering::Relaxed) {
+		Err(BuildError::Cancelled)
+	} else {
+		Ok(())
+	}
 }
 
 fn io(path: &Path) -> impl FnOnce(std::io::Error) -> BuildError + '_ {
@@ -76,6 +87,7 @@ pub fn build(
 	request: &BuildRequest,
 	keys: &KeyStore,
 	report: Reporter<'_>,
+	cancel: &AtomicBool,
 ) -> Result<PathBuf, BuildError> {
 	let plan = match Source::classify(&request.source)? {
 		Source::Apk(apk) => InstallPlan::from_apk(&apk)?,
@@ -99,13 +111,19 @@ pub fn build(
 		));
 	}
 	let out_name = out.file_name().unwrap_or_default().to_string_lossy();
-	let tmp = request.dest_dir.join(format!(".{out_name}.partial"));
+	// A cancelled build may still be stopping while the next one starts.
+	static NEXT: AtomicU64 = AtomicU64::new(0);
+	let n = NEXT.fetch_add(1, Ordering::Relaxed);
+	let tmp = request.dest_dir.join(format!(".{out_name}.{n}.partial"));
 	if tmp.exists() {
 		std::fs::remove_dir_all(&tmp).map_err(io(&tmp))?;
 	}
 	std::fs::create_dir_all(&tmp).map_err(io(&tmp))?;
-	let result = build_into(request, &plan, &meta.path, old, new, &tmp, keys, report)
-		.and_then(|()| std::fs::rename(&tmp, &out).map_err(io(&out)));
+	let result = build_into(
+		request, &plan, &meta.path, old, new, &tmp, keys, report, cancel,
+	)
+	.and_then(|()| check(cancel))
+	.and_then(|()| std::fs::rename(&tmp, &out).map_err(io(&out)));
 	if result.is_err() {
 		let _ = std::fs::remove_dir_all(&tmp);
 	}
@@ -122,6 +140,7 @@ fn build_into(
 	tmp: &Path,
 	keys: &KeyStore,
 	report: Reporter<'_>,
+	cancel: &AtomicBool,
 ) -> Result<(), BuildError> {
 	report(Update::Stage(t!("ren.stage_reading").into_owned()));
 	let apk_err = |message: String| SideloadError::Apk {
@@ -236,8 +255,10 @@ fn build_into(
 	}
 	let out_apk = tmp.join(&out_name);
 	write_signed_apk(apk, &out_apk, &replace, &key, &|done, total| {
-		report(Update::Bytes { done, total })
+		report(Update::Bytes { done, total });
+		!cancel.load(Ordering::Relaxed)
 	})?;
+	check(cancel)?;
 	report(Update::Stage(t!("ren.stage_checking").into_owned()));
 	let certificate = verify_v2(&out_apk)
 		.map_err(|e| BuildError::Invalid(t!("ren.bad_signature", error = e).into_owned()))?;
@@ -250,9 +271,9 @@ fn build_into(
 	report(Update::Stage(t!("ren.stage_files").into_owned()));
 	let is_folder = request.source.is_dir();
 	if is_folder {
-		copy_release(&plan.root, apk, old, new, tmp, &mut lines)?;
+		copy_release(&plan.root, apk, (old, new), tmp, &mut lines, cancel)?;
 	} else if let Some(obb) = plan.obbs.iter().find(|o| o.package == old) {
-		copy_obb(&obb.path, &tmp.join(new), old, new, &mut lines)?;
+		copy_obb(&obb.path, &tmp.join(new), (old, new), &mut lines, cancel)?;
 	}
 
 	lines.push(String::new());
@@ -266,10 +287,10 @@ fn build_into(
 fn copy_release(
 	root: &Path,
 	apk: &Path,
-	old: &str,
-	new: &str,
+	(old, new): (&str, &str),
 	tmp: &Path,
 	lines: &mut Vec<String>,
+	cancel: &AtomicBool,
 ) -> Result<(), BuildError> {
 	let mut entries: Vec<_> = std::fs::read_dir(root)
 		.map_err(io(root))?
@@ -284,9 +305,9 @@ fn copy_release(
 			continue;
 		}
 		if file_type.is_dir() && name == old {
-			copy_obb(&path, &tmp.join(new), old, new, lines)?;
+			copy_obb(&path, &tmp.join(new), (old, new), lines, cancel)?;
 		} else if file_type.is_dir() {
-			copy_tree(&path, &tmp.join(&name))?;
+			copy_tree(&path, &tmp.join(&name), cancel)?;
 		} else if name.eq_ignore_ascii_case("install.txt") {
 			let text = std::fs::read_to_string(&path).map_err(io(&path))?;
 			let renamed: Vec<String> = text
@@ -298,7 +319,7 @@ fn copy_release(
 			lines.push(String::new());
 			lines.push(format!("{name}: package replaced"));
 		} else {
-			link_or_copy(&path, &tmp.join(&name))?;
+			link_or_copy(&path, &tmp.join(&name), cancel)?;
 		}
 	}
 	Ok(())
@@ -307,9 +328,9 @@ fn copy_release(
 fn copy_obb(
 	from: &Path,
 	to: &Path,
-	old: &str,
-	new: &str,
+	(old, new): (&str, &str),
 	lines: &mut Vec<String>,
+	cancel: &AtomicBool,
 ) -> Result<(), BuildError> {
 	lines.push(String::new());
 	lines.push(format!("OBB folder: {old} -> {new}"));
@@ -318,21 +339,22 @@ fn copy_obb(
 		if renamed != file.relative {
 			lines.push(format!("  {} -> {renamed}", file.relative));
 		}
-		link_or_copy(&file.path, &to.join(&renamed))?;
+		link_or_copy(&file.path, &to.join(&renamed), cancel)?;
 	}
 	Ok(())
 }
 
-fn copy_tree(from: &Path, to: &Path) -> Result<(), BuildError> {
+fn copy_tree(from: &Path, to: &Path, cancel: &AtomicBool) -> Result<(), BuildError> {
 	for file in list_files(from).map_err(io(from))? {
-		link_or_copy(&file.path, &to.join(&file.relative))?;
+		link_or_copy(&file.path, &to.join(&file.relative), cancel)?;
 	}
 	Ok(())
 }
 
 /// OBBs can be gigabytes and never change, so the copy shares them with the
 /// original when both are on the same drive.
-fn link_or_copy(from: &Path, to: &Path) -> Result<(), BuildError> {
+fn link_or_copy(from: &Path, to: &Path, cancel: &AtomicBool) -> Result<(), BuildError> {
+	check(cancel)?;
 	if let Some(parent) = to.parent() {
 		std::fs::create_dir_all(parent).map_err(io(parent))?;
 	}
@@ -403,7 +425,7 @@ mod tests {
 			key_name: None,
 			dest_dir: dir.path().to_path_buf(),
 		};
-		let out = build(&request, &keys, &|_| {}).unwrap();
+		let out = build(&request, &keys, &|_| {}, &AtomicBool::new(false)).unwrap();
 		assert_eq!(out, dir.path().join("Game v1 (com.copy)"));
 		assert_eq!(
 			std::fs::read(out.join("com.copy/main.5.com.copy.obb")).unwrap(),
@@ -470,9 +492,34 @@ mod tests {
 		// The original is untouched and a second build doesn't overwrite.
 		assert!(root.join("com.game/main.5.com.game.obb").exists());
 		assert!(matches!(
-			build(&request, &keys, &|_| {}),
+			build(&request, &keys, &|_| {}, &AtomicBool::new(false)),
 			Err(BuildError::Invalid(_))
 		));
+	}
+
+	#[test]
+	fn a_cancelled_build_leaves_nothing() {
+		let dir = tempfile::tempdir().unwrap();
+		let dest = dir.path().join("downloads");
+		std::fs::create_dir(&dest).unwrap();
+		let keys = KeyStore::new(dir.path().join("signing"));
+		let request = BuildRequest {
+			source: release(dir.path()),
+			new_package: "com.copy".into(),
+			loader: None,
+			debuggable: false,
+			key_name: None,
+			dest_dir: dest.clone(),
+		};
+		// Cancelled once signing has begun.
+		let cancel = AtomicBool::new(false);
+		let report = |u: Update| {
+			if matches!(u, Update::Bytes { .. }) {
+				cancel.store(true, Ordering::Relaxed);
+			}
+		};
+		assert!(build(&request, &keys, &report, &cancel).is_err());
+		assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 0);
 	}
 
 	#[test]
@@ -490,7 +537,7 @@ mod tests {
 			key_name: None,
 			dest_dir: dir.path().to_path_buf(),
 		};
-		let out = build(&request, &keys, &|_| {}).unwrap();
+		let out = build(&request, &keys, &|_| {}, &AtomicBool::new(false)).unwrap();
 		assert!(!out.join("com.game.apk").exists());
 		let meta = crate::sideload::read_apk_meta(&out.join("com.copy.apk")).unwrap();
 		assert_eq!(meta.package, "com.copy");
