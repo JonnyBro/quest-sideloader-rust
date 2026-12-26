@@ -28,9 +28,6 @@ pub enum CatalogError {
 	#[error("{0}")]
 	Config(String),
 
-	#[error("{}", rust_i18n::t!("err.cat_http", error = .0))]
-	Http(String),
-
 	#[error("{}", rust_i18n::t!("err.cat_status", status = .status, url = .url))]
 	Status { status: u16, url: String },
 

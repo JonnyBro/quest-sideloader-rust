@@ -303,6 +303,10 @@ hs.backing_up:
   en: "Backing up saves"
   ru: "Бэкап сохранений"
   uk: "Резервне копіювання збережень"
+hs.source_gone:
+  en: "Nothing was removed: %{path} is gone, so there's nothing to install instead"
+  ru: "Ничего не удалено: %{path} больше нет, ставить вместо игры нечего"
+  uk: "Нічого не видалено: %{path} більше немає, ставити замість гри нічого"
 hs.saves_would_be_lost:
   en: "Nothing was removed: %{file} can only be read by the game itself, so a backup would miss it. To remove the game anyway, uninstall it with \"Back up saves first\" turned off."
   ru: "Ничего не удалено: %{file} может читать только сама игра, в бэкап этот файл не попадет. Если игра все равно не нужна, удалите ее с выключенным \"Сначала сделать бэкап сохранений\"."
@@ -887,22 +891,10 @@ scr.reads_outside:
   en: "reads %{path}, outside the release folder"
   ru: "читает %{path}, за пределами папки релиза"
   uk: "читає %{path}, за межами теки релізу"
-cat.ended_early:
-  en: "download ended early (%{done} of %{total} bytes)"
-  ru: "загрузка оборвалась (%{done} из %{total} байт)"
-  uk: "завантаження обірвалося (%{done} з %{total} байт)"
 cat.rclone_exit:
   en: "rclone exited with %{status}"
   ru: "rclone завершился с кодом %{status}"
   uk: "rclone завершився з кодом %{status}"
-cat.sync_first:
-  en: "this mirror has to be synced before files can be fetched from it"
-  ru: "это зеркало нужно синхронизировать, прежде чем скачивать с него файлы"
-  uk: "це дзеркало потрібно синхронізувати, перш ніж завантажувати з нього файли"
-cat.bad_mirror_url:
-  en: "invalid mirror URL: %{error}"
-  ru: "неверный адрес зеркала: %{error}"
-  uk: "неправильна адреса дзеркала: %{error}"
 mir.bad_base64:
   en: "the password is not valid base64"
   ru: "пароль не в формате base64"
@@ -1035,10 +1027,6 @@ upd.no_binary:
   en: "The release archive has no quest-sideloader file"
   ru: "В архиве релиза нет файла quest-sideloader"
   uk: "В архіві релізу немає файлу quest-sideloader"
-upd.no_bundle:
-  en: "Couldn't find Quest Sideloader.app"
-  ru: "Не найден Quest Sideloader.app"
-  uk: "Не знайдено Quest Sideloader.app"
 rc.bad_sum:
   en: "%{file} doesn't match its checksum on rclone.org, so the app deleted it"
   ru: "%{file} не совпадает с контрольной суммой на rclone.org, поэтому приложение его удалило"

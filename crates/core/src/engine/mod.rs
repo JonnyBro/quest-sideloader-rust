@@ -154,10 +154,8 @@ struct State {
 	offline: offline::Shared,
 	rooted: root_watch::Shared,
 	/// `(serial, package)` backed up before their first edit this run.
-	edited: std::collections::HashSet<(String, String)>,
+	edited: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<(String, String)>>>,
 }
-
-impl State {}
 
 #[derive(Debug)]
 enum Tool {

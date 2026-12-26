@@ -73,7 +73,6 @@ pub fn gzipped(path: &str) -> bool {
 	path.to_ascii_lowercase().ends_with(".gz")
 }
 
-/// The device command that prints `path` as text.
 /// A local file of its own for each write: two editors may save at once.
 pub(crate) fn temp_text_file(prefix: &str) -> std::path::PathBuf {
 	static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -81,6 +80,13 @@ pub(crate) fn temp_text_file(prefix: &str) -> std::path::PathBuf {
 	std::env::temp_dir().join(format!("{prefix}-{}-{n}.txt", std::process::id()))
 }
 
+/// Where `local`, one of [`temp_text_file`], waits on the headset.
+pub(crate) fn staged_text_file(local: &Path) -> String {
+	let name = local.file_name().unwrap_or_default().to_string_lossy();
+	format!("/data/local/tmp/{name}")
+}
+
+/// The device command that prints `path` as text.
 pub(crate) fn cat_text(path: &str) -> String {
 	let q = shell_words::quote(path);
 	if gzipped(path) {
@@ -298,11 +304,11 @@ impl Device {
 	/// with its owner, group, mode and label. As root only when the shell may
 	/// not; fails for a file that isn't there yet.
 	pub(crate) async fn overwrite(&self, local: &Path, path: &str) -> Result<(), AdbError> {
-		const STAGED: &str = "/data/local/tmp/qsr-overwrite";
-		self.push(local, STAGED, &|_| {}).await?;
+		let staged = staged_text_file(local);
+		self.push(local, &staged, &|_| {}).await?;
 		let script = |path: &str| {
 			let q = shell_words::quote(path);
-			format!("[ -f {q} ] && cat {STAGED} > {q}")
+			format!("[ -f {q} ] && cat {staged} > {q}")
 		};
 		let mut out = self.shell(&script(path)).await?;
 		if !out.success() && self.has_root().await {
@@ -310,7 +316,7 @@ impl Device {
 				.shell(&super::su(&script(&super::root_path(path))))
 				.await?;
 		}
-		let _ = self.shell(&format!("rm -f {STAGED}")).await;
+		let _ = self.shell(&format!("rm -f {staged}")).await;
 		if out.success() {
 			Ok(())
 		} else {
@@ -673,16 +679,15 @@ mod tests {
 			.answer("stat -L -c %s", "{\"a\":2}");
 		device.write_text(path, "{\"a\":2}").await.unwrap();
 		let rec = fake.recorded.lock().unwrap();
-		assert_eq!(
-			rec.pushed,
-			[(
-				"/data/local/tmp/qsr-overwrite".to_owned(),
-				b"{\"a\":2}".to_vec()
-			)]
+		let [(staged, content)] = rec.pushed.as_slice() else {
+			panic!("{:?}", rec.pushed);
+		};
+		assert!(staged.starts_with("/data/local/tmp/qsr-text-"), "{staged}");
+		assert_eq!(content, b"{\"a\":2}");
+		assert!(
+			rec.shell
+				.contains(&format!("[ -f {path} ] && cat {staged} > {path}"))
 		);
-		assert!(rec.shell.contains(&format!(
-			"[ -f {path} ] && cat /data/local/tmp/qsr-overwrite > {path}"
-		)));
 		assert!(!rec.shell.iter().any(|c| c.starts_with("su ")));
 	}
 

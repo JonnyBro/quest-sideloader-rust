@@ -12,7 +12,7 @@ use crate::adb::Device;
 use crate::saves::{self, Backup, SaveError};
 use crate::sideload::run::Update;
 
-fn tracker(
+pub(super) fn tracker(
 	id: u64,
 	kind: TaskKind,
 	device: &Device,
@@ -20,31 +20,15 @@ fn tracker(
 	sink: &EventSink,
 ) -> Arc<Tracker> {
 	Tracker::new(
-		TaskSnapshot {
+		TaskSnapshot::new(
 			id,
 			kind,
-			serial: Some(device.serial().to_owned()),
+			Some(device.serial().to_owned()),
 			title,
-			stage: t!("task.starting").into_owned(),
-			progress: None,
-			detail: None,
-			state: TaskState::Running,
-			warnings: Vec::new(),
-			output: None,
-			conflict: None,
-			broken_stream: None,
-		},
+			t!("task.starting"),
+		),
 		sink.clone(),
 	)
-}
-
-fn entry(handle: tokio::task::JoinHandle<()>, tracker: Arc<Tracker>) -> TaskEntry {
-	TaskEntry {
-		abort: Some(handle.abort_handle()),
-		review: None,
-		tracker,
-		release: None,
-	}
 }
 
 fn finish(tracker: &Tracker, result: Result<String, String>, sink: &EventSink, device: &Device) {
@@ -110,7 +94,7 @@ pub(super) fn spawn_firmware(id: u64, device: Device, path: PathBuf, sink: Event
 			}
 		}
 	});
-	entry(handle, tracker)
+	TaskEntry::running(&handle, tracker)
 }
 
 /// A firmware update is a zip; anything else would only fail on the headset.
@@ -181,7 +165,7 @@ pub(super) fn spawn_backup(
 		.map_err(|e| e.to_string());
 		finish(&t, result, &sink, &device);
 	});
-	entry(handle, tracker)
+	TaskEntry::running(&handle, tracker)
 }
 
 pub(super) fn spawn_backup_all(
@@ -256,7 +240,7 @@ pub(super) fn spawn_backup_all(
 		};
 		finish(&t, result, &sink, &device);
 	});
-	entry(handle, tracker)
+	TaskEntry::running(&handle, tracker)
 }
 
 /// `package` is where the saves go: the backed-up app or another one.
@@ -287,7 +271,7 @@ pub(super) fn spawn_restore(
 			.map_err(|e| e.to_string());
 		finish(&t, result, &sink, &device);
 	});
-	entry(handle, tracker)
+	TaskEntry::running(&handle, tracker)
 }
 
 /// Keeps going if the app has no saves.
@@ -377,7 +361,7 @@ pub(super) fn spawn_uninstall(
 		.await;
 		finish(&t, result, &sink, &device);
 	});
-	entry(handle, tracker)
+	TaskEntry::running(&handle, tracker)
 }
 
 /// With `remove_source` the release goes once installed, as after a plain
@@ -402,6 +386,9 @@ pub(super) fn spawn_reinstall(
 	let t = tracker.clone();
 	let handle = tokio::spawn(async move {
 		let result = async {
+			if !source.exists() {
+				return Err(t!("hs.source_gone", path = source.display()).into_owned());
+			}
 			let backup = backup_if_any(&t, &device, &root, &app).await?;
 			t.stage(t!("hs.uninstalling_old"));
 			device
@@ -671,5 +658,30 @@ mod tests {
 		let done = wait_finished(&engine, Some(failed.id + 2));
 		assert_eq!(done.state, TaskState::Done, "{done:?}");
 		assert!(!release.exists(), "the release is removed after installing");
+
+		fake.recorded.lock().unwrap().shell.clear();
+		engine.send(Command::ReinstallKeepingSaves {
+			serial: "SER1".into(),
+			app: AppInfo {
+				package: "com.example.game".into(),
+				name: "Game".into(),
+				version_code: None,
+			},
+			source: release,
+			remove_source: false,
+			streaming: true,
+		});
+		let gone = wait_finished(&engine, Some(failed.id + 3));
+		assert!(matches!(gone.state, TaskState::Failed(_)), "{gone:?}");
+		assert!(
+			!fake
+				.recorded
+				.lock()
+				.unwrap()
+				.shell
+				.iter()
+				.any(|c| c.starts_with("pm uninstall")),
+			"nothing is removed when there is nothing to install"
+		);
 	}
 }

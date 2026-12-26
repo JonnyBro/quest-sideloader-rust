@@ -194,20 +194,13 @@ impl State {
 		};
 		let id = self.new_task_id();
 		let tracker = task::Tracker::new(
-			TaskSnapshot {
+			TaskSnapshot::new(
 				id,
-				kind: TaskKind::AppUpdate,
-				serial: None,
-				title: t!("upd.title", version = release.version).into_owned(),
-				stage: t!("upd.downloading").into_owned(),
-				progress: None,
-				detail: None,
-				state: TaskState::Running,
-				warnings: Vec::new(),
-				output: None,
-				conflict: None,
-				broken_stream: None,
-			},
+				TaskKind::AppUpdate,
+				None,
+				t!("upd.title", version = release.version).into_owned(),
+				t!("upd.downloading"),
+			),
 			self.sink.clone(),
 		);
 		let (dir, sink, t) = (
@@ -228,15 +221,8 @@ impl State {
 				}
 			}
 		});
-		self.tasks.insert(
-			id,
-			task::TaskEntry {
-				abort: Some(handle.abort_handle()),
-				review: None,
-				tracker,
-				release: None,
-			},
-		);
+		self.tasks
+			.insert(id, task::TaskEntry::running(&handle, tracker));
 	}
 
 	/// Only the kind of `tool` matters here; its path is filled in once the
@@ -248,20 +234,7 @@ impl State {
 			Tool::Rclone(_) => (TaskKind::RcloneSetup, t!("rc.title"), t!("rc.downloading")),
 		};
 		let tracker = task::Tracker::new(
-			TaskSnapshot {
-				id,
-				kind,
-				serial: None,
-				title: title.into_owned(),
-				stage: stage.into_owned(),
-				progress: None,
-				detail: None,
-				state: TaskState::Running,
-				warnings: Vec::new(),
-				output: None,
-				conflict: None,
-				broken_stream: None,
-			},
+			TaskSnapshot::new(id, kind, None, title.into_owned(), stage),
 			self.sink.clone(),
 		);
 		let (paths, done, t) = (
@@ -296,15 +269,8 @@ impl State {
 				}
 			}
 		});
-		self.tasks.insert(
-			id,
-			task::TaskEntry {
-				abort: Some(handle.abort_handle()),
-				review: None,
-				tracker,
-				release: None,
-			},
-		);
+		self.tasks
+			.insert(id, task::TaskEntry::running(&handle, tracker));
 	}
 
 	pub(super) fn restart_tracker(&mut self) {
@@ -330,7 +296,14 @@ impl State {
 				let rclone_changed = settings.rclone_path != self.settings.rclone_path;
 				let limit_changed = settings.download_limit != self.settings.download_limit
 					|| settings.max_concurrent_downloads != self.settings.max_concurrent_downloads;
-				let mirror_changed = settings.active_mirror() != self.settings.active_mirror();
+				// The page address is only for links, the catalog stays the same.
+				let source = |s: &Settings| {
+					s.active_mirror().map(|m| crate::catalog::Mirror {
+						page_url: None,
+						..m.clone()
+					})
+				};
+				let mirror_changed = source(&settings) != source(&self.settings);
 				self.settings = settings.clone();
 				crate::proxy::apply(&self.settings.proxy);
 				crate::adb::allow_root(self.settings.use_root);

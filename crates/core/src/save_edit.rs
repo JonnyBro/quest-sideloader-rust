@@ -37,7 +37,6 @@ const SKIPPED: &[&str] = &[
 	"/no_backup/",
 	"/il2cpp/",
 ];
-const STAGED: &str = "/data/local/tmp/qsr-edit.txt";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaveFile {
@@ -248,6 +247,7 @@ pub async fn write(device: &Device, package: &str, path: &str, text: &str) -> Re
 	checked(package, path)?;
 	let _ = device.force_stop(package).await;
 	let local = crate::adb::browse::temp_text_file("qsr-edit");
+	let staged = crate::adb::browse::staged_text_file(&local);
 	let bytes = crate::adb::browse::file_bytes(path, text).map_err(|source| AdbError::LocalIo {
 		path: local.clone(),
 		source,
@@ -266,7 +266,7 @@ pub async fn write(device: &Device, package: &str, path: &str, text: &str) -> Re
 				Err(_) => device.push(&local, path, &|_| {}).await,
 			};
 		}
-		device.push(&local, STAGED, &|_| {}).await?;
+		device.push(&local, &staged, &|_| {}).await?;
 		let f = shell_words::quote(path);
 		let command = match private_access(device, package).await {
 			// `cat >` keeps the owner, mode and label; a file that refuses to be
@@ -274,11 +274,11 @@ pub async fn write(device: &Device, package: &str, path: &str, text: &str) -> Re
 			Access::Root => crate::adb::su(&format!(
 				"f={f}; o=$(stat -c %u:%g \"$f\") && m=$(stat -c %a \"$f\") && \
 				c=$(ls -Zd \"$f\" | cut -d ' ' -f 1) && \
-				{{ cat {STAGED} > \"$f\" || {{ rm -f \"$f\" && cp {STAGED} \"$f\"; }}; }} && \
+				{{ cat {staged} > \"$f\" || {{ rm -f \"$f\" && cp {staged} \"$f\"; }}; }} && \
 				chown \"$o\" \"$f\" && chmod \"$m\" \"$f\" && {{ chcon \"$c\" \"$f\" || restorecon \"$f\"; }}"
 			)),
 			Access::RunAs => format!(
-				"cat {STAGED} | run-as {} sh -c {}",
+				"cat {staged} | run-as {} sh -c {}",
 				shell_words::quote(package),
 				shell_words::quote(&format!("cat > {f}"))
 			),
@@ -295,7 +295,7 @@ pub async fn write(device: &Device, package: &str, path: &str, text: &str) -> Re
 	}
 	.await;
 	let _ = tokio::fs::remove_file(&local).await;
-	let _ = device.shell(&format!("rm -f {STAGED}")).await;
+	let _ = device.shell(&format!("rm -f {staged}")).await;
 	result?;
 	if read_raw(device, package, path).await? != text {
 		return Err(AdbError::Server(t!("edit.not_written").into_owned()));

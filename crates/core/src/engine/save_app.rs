@@ -21,20 +21,13 @@ pub(super) struct SaveApp {
 
 pub(super) fn spawn(job: SaveApp) -> TaskEntry {
 	let tracker = Tracker::new(
-		TaskSnapshot {
-			id: job.id,
-			kind: TaskKind::SaveApp,
-			serial: Some(job.device.serial().to_owned()),
-			title: job.name.clone(),
-			stage: t!("task.queued").into_owned(),
-			progress: None,
-			detail: None,
-			state: TaskState::Running,
-			warnings: Vec::new(),
-			output: None,
-			conflict: None,
-			broken_stream: None,
-		},
+		TaskSnapshot::new(
+			job.id,
+			TaskKind::SaveApp,
+			Some(job.device.serial().to_owned()),
+			job.name.clone(),
+			t!("task.queued"),
+		),
 		job.sink.clone(),
 	);
 	let task_tracker = tracker.clone();
@@ -58,12 +51,7 @@ pub(super) fn spawn(job: SaveApp) -> TaskEntry {
 			}
 		}
 	});
-	TaskEntry {
-		abort: Some(handle.abort_handle()),
-		review: None,
-		tracker,
-		release: None,
-	}
+	TaskEntry::running(&handle, tracker)
 }
 
 /// A failed backup leaves a warning; the app itself is saved either way.

@@ -31,20 +31,13 @@ pub(super) struct Upload {
 
 pub(super) fn spawn(upload: Upload) -> TaskEntry {
 	let tracker = Tracker::new(
-		TaskSnapshot {
-			id: upload.id,
-			kind: TaskKind::Upload,
-			serial: Some(upload.device.serial().to_owned()),
-			title: upload.name.clone(),
-			stage: t!("task.queued").into_owned(),
-			progress: None,
-			detail: None,
-			state: TaskState::Running,
-			warnings: Vec::new(),
-			output: None,
-			conflict: None,
-			broken_stream: None,
-		},
+		TaskSnapshot::new(
+			upload.id,
+			TaskKind::Upload,
+			Some(upload.device.serial().to_owned()),
+			upload.name.clone(),
+			t!("task.queued"),
+		),
 		upload.sink.clone(),
 	);
 	let task_tracker = tracker.clone();
@@ -58,12 +51,7 @@ pub(super) fn spawn(upload: Upload) -> TaskEntry {
 			}
 		}
 	});
-	TaskEntry {
-		abort: Some(handle.abort_handle()),
-		review: None,
-		tracker,
-		release: None,
-	}
+	TaskEntry::running(&handle, tracker)
 }
 
 /// Copies the app's APK to `dir/<package>.apk` and its OBB folder to

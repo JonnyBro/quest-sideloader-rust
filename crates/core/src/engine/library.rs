@@ -49,7 +49,8 @@ pub(super) struct Library {
 	sink: LibrarySink,
 	job: Option<JoinHandle<()>>,
 	limit: (u64, u8),
-	last_manual_sync: Option<Instant>,
+	/// The last one that worked, or that the mirror called too frequent.
+	last_manual_sync: Arc<Mutex<Option<Instant>>>,
 }
 
 /// Manual syncs closer together than this are refused, to spare the mirror.
@@ -77,7 +78,7 @@ impl Library {
 			sink,
 			job: None,
 			limit: (0, 1),
-			last_manual_sync: None,
+			last_manual_sync: Arc::default(),
 		}
 	}
 
@@ -166,7 +167,8 @@ impl Library {
 		if self.busy() {
 			return;
 		}
-		if let Some(last) = self.last_manual_sync
+		let last_sync = *self.last_manual_sync.lock().expect("sync lock poisoned");
+		if let Some(last) = last_sync
 			&& last.elapsed() < SYNC_COOLDOWN
 		{
 			let wait = (SYNC_COOLDOWN - last.elapsed()).as_secs().div_ceil(60);
@@ -174,15 +176,17 @@ impl Library {
 				.emit(Event::Notice(t!("lib.cooldown", wait = wait).into_owned()));
 			return;
 		}
-		self.last_manual_sync = Some(Instant::now());
 		let Some(mirror) = mirror else {
 			self.sink
 				.emit(Event::Error(t!("lib.no_mirror").into_owned()));
 			return;
 		};
 		let (fetcher, root, sink) = (self.fetcher.clone(), self.root.clone(), self.sink.clone());
+		let last_sync = self.last_manual_sync.clone();
 		self.job = Some(tokio::spawn(async move {
-			run_sync(&fetcher, &mirror, &root, &sink).await;
+			if run_sync(&fetcher, &mirror, &root, &sink).await {
+				*last_sync.lock().expect("sync lock poisoned") = Some(Instant::now());
+			}
 		}));
 	}
 
@@ -193,7 +197,13 @@ impl Library {
 	}
 }
 
-async fn run_sync(fetcher: &Fetcher, mirror: &Mirror, root: &std::path::Path, sink: &LibrarySink) {
+/// Returns whether the next manual sync has to wait.
+async fn run_sync(
+	fetcher: &Fetcher,
+	mirror: &Mirror,
+	root: &std::path::Path,
+	sink: &LibrarySink,
+) -> bool {
 	let last = Mutex::new(Instant::now() - PROGRESS_INTERVAL);
 	let report = |stage: SyncStage| {
 		let mut last = last.lock().expect("progress lock poisoned");
@@ -244,6 +254,7 @@ async fn run_sync(fetcher: &Fetcher, mirror: &Mirror, root: &std::path::Path, si
 			tracing::info!("synced {} games from {}", catalog.games.len(), mirror.name);
 			sink.emit(Event::CatalogLoaded(Some(Arc::new(catalog))));
 			sink.emit(Event::CatalogStatus(CatalogStatus::Idle));
+			true
 		}
 		Err(e) => {
 			let no_key = matches!(e, CatalogError::NoKey(_));
@@ -260,6 +271,7 @@ async fn run_sync(fetcher: &Fetcher, mirror: &Mirror, root: &std::path::Path, si
 			if matches!(e, CatalogError::RcloneNotFound(_)) {
 				sink.emit(Event::RcloneMissing);
 			}
+			matches!(e, CatalogError::Status { status: 429, .. })
 		}
 	}
 }

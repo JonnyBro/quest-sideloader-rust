@@ -61,20 +61,13 @@ fn file_title(path: &Path) -> String {
 pub(super) fn spawn(ctx: InstallContext, source: PathBuf, remove_source: bool) -> TaskEntry {
 	let (review_tx, review_rx) = oneshot::channel();
 	let tracker = Tracker::new(
-		TaskSnapshot {
-			id: ctx.id,
-			kind: TaskKind::Install,
-			serial: Some(ctx.device.serial().to_owned()),
-			title: file_title(&source),
-			stage: t!("task.queued").into_owned(),
-			progress: None,
-			detail: None,
-			state: TaskState::Running,
-			warnings: Vec::new(),
-			output: None,
-			conflict: None,
-			broken_stream: None,
-		},
+		TaskSnapshot::new(
+			ctx.id,
+			TaskKind::Install,
+			Some(ctx.device.serial().to_owned()),
+			file_title(&source),
+			t!("task.queued"),
+		),
 		ctx.sink.clone(),
 	);
 	let task_tracker = tracker.clone();
@@ -224,7 +217,11 @@ pub(super) async fn install_from(
 		unpack_side_archives(&plan.root, tracker).await?;
 	}
 
-	let lock = ctx.locks.get(ctx.device.serial());
+	// USB and Wi-Fi serials of one headset differ, the hardware serial doesn't.
+	let headset = super::offline::headset_id(&ctx.device).await;
+	let lock = ctx
+		.locks
+		.get(headset.as_deref().unwrap_or(ctx.device.serial()));
 	let _guard = match lock.try_lock() {
 		Ok(guard) => guard,
 		Err(_) => {

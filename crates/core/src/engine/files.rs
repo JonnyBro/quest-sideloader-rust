@@ -2,10 +2,10 @@
 
 use rust_i18n::t;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::task::{TaskEntry, TaskKind, TaskSnapshot, TaskState, Tracker};
+use super::headset::tracker;
+use super::task::{TaskEntry, TaskKind, TaskState};
 use super::{Event, EventSink};
 use crate::adb::Device;
 use crate::adb::browse::{in_storage, join};
@@ -20,41 +20,6 @@ pub(super) fn spawn_list(device: Device, path: String, sink: EventSink) {
 			result,
 		});
 	});
-}
-
-fn tracker(
-	id: u64,
-	kind: TaskKind,
-	device: &Device,
-	title: String,
-	sink: &EventSink,
-) -> Arc<Tracker> {
-	Tracker::new(
-		TaskSnapshot {
-			id,
-			kind,
-			serial: Some(device.serial().to_owned()),
-			title,
-			stage: t!("task.starting").into_owned(),
-			progress: None,
-			detail: None,
-			state: TaskState::Running,
-			warnings: Vec::new(),
-			output: None,
-			conflict: None,
-			broken_stream: None,
-		},
-		sink.clone(),
-	)
-}
-
-fn entry(handle: tokio::task::JoinHandle<()>, tracker: Arc<Tracker>) -> TaskEntry {
-	TaskEntry {
-		abort: Some(handle.abort_handle()),
-		review: None,
-		tracker,
-		release: None,
-	}
 }
 
 fn title(paths: &[String]) -> String {
@@ -113,7 +78,7 @@ pub(super) fn spawn_pull(
 			Err(e) => t.finish(TaskState::Failed(e.to_string()), None, None),
 		}
 	});
-	entry(handle, tracker)
+	TaskEntry::running(&handle, tracker)
 }
 
 pub(super) fn spawn_diagnostics(
@@ -202,7 +167,7 @@ pub(super) fn spawn_diagnostics(
 			Err(e) => t.finish(TaskState::Failed(e.to_string()), None, None),
 		}
 	});
-	entry(handle, tracker)
+	TaskEntry::running(&handle, tracker)
 }
 
 pub(super) fn spawn_push(
@@ -273,7 +238,7 @@ pub(super) fn spawn_push(
 		}
 		spawn_list(device, dir, list_sink);
 	});
-	entry(handle, tracker)
+	TaskEntry::running(&handle, tracker)
 }
 
 pub(super) fn spawn_delete(device: Device, paths: Vec<String>, dir: String, sink: EventSink) {
@@ -338,5 +303,5 @@ pub(super) fn spawn_paste(
 		}
 		spawn_list(device, dir, sink);
 	});
-	entry(handle, tracker)
+	TaskEntry::running(&handle, tracker)
 }

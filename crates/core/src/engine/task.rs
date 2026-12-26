@@ -96,6 +96,29 @@ pub struct TaskSnapshot {
 }
 
 impl TaskSnapshot {
+	pub(super) fn new(
+		id: TaskId,
+		kind: TaskKind,
+		serial: Option<String>,
+		title: impl Into<String>,
+		stage: impl Into<String>,
+	) -> Self {
+		Self {
+			id,
+			kind,
+			serial,
+			title: title.into(),
+			stage: stage.into(),
+			progress: None,
+			detail: None,
+			state: TaskState::Running,
+			warnings: Vec::new(),
+			output: None,
+			conflict: None,
+			broken_stream: None,
+		}
+	}
+
 	pub(crate) fn keep_removing_source(&mut self) {
 		if let Some(conflict) = &mut self.conflict {
 			conflict.remove_after = true;
@@ -264,6 +287,17 @@ pub(super) struct TaskEntry {
 	pub tracker: Arc<Tracker>,
 	/// Mirror release a download job fetches.
 	pub release: Option<String>,
+}
+
+impl TaskEntry {
+	pub fn running(handle: &tokio::task::JoinHandle<()>, tracker: Arc<Tracker>) -> Self {
+		Self {
+			abort: Some(handle.abort_handle()),
+			review: None,
+			tracker,
+			release: None,
+		}
+	}
 }
 
 struct CancelOnDrop(Arc<AtomicBool>);

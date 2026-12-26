@@ -12,20 +12,7 @@ pub(super) fn spawn(
 	sink: EventSink,
 ) -> TaskEntry {
 	let tracker = Tracker::new(
-		TaskSnapshot {
-			id,
-			kind: TaskKind::Rename,
-			serial: None,
-			title,
-			stage: t!("task.starting").into_owned(),
-			progress: None,
-			detail: None,
-			state: TaskState::Running,
-			warnings: Vec::new(),
-			output: None,
-			conflict: None,
-			broken_stream: None,
-		},
+		TaskSnapshot::new(id, TaskKind::Rename, None, title, t!("task.starting")),
 		sink,
 	);
 	let t = tracker.clone();
@@ -46,10 +33,5 @@ pub(super) fn spawn(
 			Err(e) => t.finish(TaskState::Failed(e.to_string()), None, None),
 		}
 	});
-	TaskEntry {
-		abort: Some(handle.abort_handle()),
-		review: None,
-		tracker,
-		release: None,
-	}
+	TaskEntry::running(&handle, tracker)
 }

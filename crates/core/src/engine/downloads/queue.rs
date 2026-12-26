@@ -29,18 +29,14 @@ impl Queue {
 		let (review_tx, review_rx) = oneshot::channel();
 		let tracker = Tracker::new(
 			TaskSnapshot {
-				id: job.id,
-				kind: TaskKind::Download,
-				serial: job.serial.clone(),
-				title: job.game.name.clone(),
-				stage: t!("task.queued").into_owned(),
-				progress: None,
-				detail: None,
 				state: TaskState::Queued,
-				warnings: Vec::new(),
-				output: None,
-				conflict: None,
-				broken_stream: None,
+				..TaskSnapshot::new(
+					job.id,
+					TaskKind::Download,
+					job.serial.clone(),
+					job.game.name.clone(),
+					t!("task.queued"),
+				)
 			},
 			sink,
 		);

@@ -794,10 +794,10 @@ pub(super) async fn run(
 				path,
 				text,
 			} => {
-				let back_up = state
-					.edited
-					.insert((serial.clone(), app.package.clone()))
-					.then(|| state.paths.backups_dir());
+				let edited = state.edited.clone();
+				let key = (serial.clone(), app.package.clone());
+				let backed_up = edited.lock().expect("edited lock poisoned").contains(&key);
+				let back_up = (!backed_up).then(|| state.paths.backups_dir());
 				let (device, sink) = (state.adb.device(serial), state.sink.clone());
 				let originals = Originals::new(state.paths.edit_originals_dir());
 				tokio::spawn(async move {
@@ -819,6 +819,7 @@ pub(super) async fn run(
 									return Err(t!("edit.backup_failed", error = e).into_owned());
 								}
 							}
+							edited.lock().expect("edited lock poisoned").insert(key);
 						}
 						if let Ok(current) =
 							crate::save_edit::read(&device, &app.package, &path).await

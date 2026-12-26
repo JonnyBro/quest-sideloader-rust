@@ -2,7 +2,16 @@ use super::*;
 
 #[test]
 fn retry_only_transient_errors() {
-	assert!(retryable(&CatalogError::Http("connection reset".into())));
+	for message in [
+		"couldn't list files: Head \"https://x/\": dial tcp: lookup x: no such host",
+		"read tcp 10.0.0.2:5->1.1.1.1:443: read: connection reset by peer",
+		"net/http: TLS handshake timeout",
+	] {
+		assert!(
+			retryable(&CatalogError::Rclone(message.into())),
+			"{message}"
+		);
+	}
 	for (status, expected) in [(503, true), (429, true), (403, false), (404, false)] {
 		let e = CatalogError::Status {
 			status,
@@ -10,27 +19,30 @@ fn retry_only_transient_errors() {
 		};
 		assert_eq!(retryable(&e), expected, "{status}");
 	}
-	assert!(!retryable(&CatalogError::Rclone("x".into())));
+	assert!(!retryable(&CatalogError::Rclone(
+		"directory not found".into()
+	)));
+}
+
+#[test]
+fn space_counts_what_is_downloaded() {
+	assert_eq!(space_needed(1000 * MIB, 0), 2512 * MIB);
+	assert_eq!(space_needed(1000 * MIB, 1000 * MIB), 1512 * MIB);
+}
+
+#[test]
+fn tells_damage_from_a_wrong_password() {
+	assert!(is_damaged(&ArchiveError::Corrupt("crc".into()), 0));
+	assert!(is_damaged(&ArchiveError::WrongPassword, 50 * MIB));
+	assert!(!is_damaged(&ArchiveError::WrongPassword, 0));
+	assert!(!is_damaged(&ArchiveError::Cancelled, 50 * MIB));
 }
 
 #[tokio::test(start_paused = true)]
 async fn retries_then_gives_up() {
 	let (sink_tx, _rx) = std::sync::mpsc::channel();
 	let tracker = Tracker::new(
-		TaskSnapshot {
-			id: 1,
-			kind: TaskKind::Download,
-			serial: None,
-			title: "t".into(),
-			stage: String::new(),
-			progress: None,
-			detail: None,
-			state: TaskState::Running,
-			warnings: Vec::new(),
-			output: None,
-			conflict: None,
-			broken_stream: None,
-		},
+		TaskSnapshot::new(1, TaskKind::Download, None, "t", ""),
 		EventSink {
 			tx: sink_tx,
 			notify: Arc::new(|| {}),
@@ -39,7 +51,7 @@ async fn retries_then_gives_up() {
 	let calls = std::sync::atomic::AtomicUsize::new(0);
 	let result: Result<(), _> = with_retries(&tracker, "x", || {
 		calls.fetch_add(1, Ordering::Relaxed);
-		async { Err(CatalogError::Http("down".into())) }
+		async { Err(CatalogError::Rclone("dial tcp: no route".into())) }
 	})
 	.await;
 	assert!(result.is_err());

@@ -249,6 +249,29 @@ async fn run(
 	Ok(None)
 }
 
+/// Size of a part that is already downloaded whole.
+async fn finished_size(path: &Path, want: Option<u64>) -> Option<u64> {
+	let have = tokio::fs::metadata(path).await.ok()?.len();
+	want.is_none_or(|want| have == want).then_some(have)
+}
+
+/// Archives and their unpacked copy exist side by side for a while; `have` is
+/// on the disk already.
+fn space_needed(size: u64, have: u64) -> u64 {
+	size.saturating_mul(2).saturating_sub(have) + 512 * MIB
+}
+
+/// Whether the archive has to be downloaded again. The unpacker takes any
+/// broken data in an encrypted archive for a wrong password, but with one it
+/// wouldn't have got through the first megabyte.
+fn is_damaged(e: &ArchiveError, unpacked: u64) -> bool {
+	match e {
+		ArchiveError::Corrupt(_) => true,
+		ArchiveError::WrongPassword => unpacked >= MIB,
+		_ => false,
+	}
+}
+
 async fn download(
 	job: &Job,
 	deps: &Deps,
@@ -276,8 +299,13 @@ async fn download(
 		.await
 		.map_err(io_failed(archive_dir))?;
 	if let Some(size) = estimate {
-		// Archives and their unpacked copy exist side by side for a while.
-		check_space(archive_dir, size.saturating_mul(2) + 512 * MIB)?;
+		let mut have = 0;
+		for file in &files {
+			if let Some(size) = finished_size(&archive_dir.join(&file.name), file.size).await {
+				have += size;
+			}
+		}
+		check_space(archive_dir, space_needed(size, have))?;
 	}
 
 	tracker.stage(t!("dl.downloading_n", n = files.len()));
@@ -293,13 +321,7 @@ async fn download(
 	for (i, file) in files.iter().enumerate() {
 		parts.push(async move {
 			let dest = archive_dir.join(&file.name);
-			let existing = tokio::fs::metadata(&dest).await.ok().map(|m| m.len());
-			let complete = match (existing, file.size) {
-				(Some(have), Some(want)) => have == want,
-				(Some(_), None) => true,
-				(None, _) => false,
-			};
-			if !complete {
+			if finished_size(&dest, file.size).await.is_none() {
 				let path = release_file_path(&job.mirror, release, &file.name);
 				let stage = t!("dl.downloading_file", name = file.name);
 				let progress: FetchProgress<'_> = &|bytes, _| {
@@ -354,9 +376,27 @@ const PARTS_AT_ONCE: usize = 4;
 
 const RETRY_DELAYS: [u64; 3] = [5, 15, 45];
 
+/// rclone reports a lost connection only as text, in the words of Go's network
+/// library.
+fn is_network_error(message: &str) -> bool {
+	const SIGNS: [&str; 9] = [
+		"dial tcp",
+		"read tcp",
+		"write tcp",
+		"no such host",
+		"connection re",
+		"timeout",
+		"deadline exceeded",
+		"unreachable",
+		"unexpected eof",
+	];
+	let message = message.to_ascii_lowercase();
+	SIGNS.iter().any(|sign| message.contains(sign))
+}
+
 fn retryable(e: &CatalogError) -> bool {
 	match e {
-		CatalogError::Http(_) => true,
+		CatalogError::Rclone(message) => is_network_error(message),
 		CatalogError::Status { status, .. } => *status == 429 || *status >= 500,
 		_ => false,
 	}
@@ -416,10 +456,26 @@ async fn unpack(
 		staging.to_path_buf(),
 	);
 	blocking_with_cancel(move |cancel| {
-		let progress = |done: u64, total: u64| tracker.bytes(done, Some(total));
+		let unpacked = AtomicU64::new(0);
+		let progress = |done: u64, total: u64| {
+			unpacked.store(done, Ordering::Relaxed);
+			tracker.bytes(done, Some(total));
+		};
 		remove_if_exists(&staging)?;
 		let volumes = archive::find_volumes(&first).map_err(io_failed(&first))?;
-		archive::extract_7z(&volumes, &staging, Some(&password), &progress, cancel)?;
+		if let Err(e) = archive::extract_7z(&volumes, &staging, Some(&password), &progress, cancel)
+		{
+			if !is_damaged(&e, unpacked.load(Ordering::Relaxed)) {
+				return Err(e.into());
+			}
+			// Its parts have the right size, so a retry would use them again.
+			remove_if_exists(&archive_dir)?;
+			return Err(match e {
+				ArchiveError::WrongPassword => ArchiveError::Corrupt("bad data".into()),
+				e => e,
+			}
+			.into());
+		}
 		extract_nested(&staging, &password, cancel)?;
 		remove_if_exists(&archive_dir)
 	})
