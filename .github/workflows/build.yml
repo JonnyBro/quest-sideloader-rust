@@ -63,8 +63,8 @@ jobs:
       - name: Install Rust
         shell: bash
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup toolchain install 1.101.0 --profile minimal
+          rustup default 1.101.0
           rustup target add ${{ matrix.targets }}
 
       - name: Install Linux build dependencies
