@@ -13,7 +13,9 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::EventSink;
 use super::install::{self, DeviceLocks, InstallContext, ReviewDecision};
-use super::task::{TaskEntry, TaskId, TaskKind, TaskSnapshot, TaskState, Tracker};
+use super::task::{
+	TaskEntry, TaskId, TaskKind, TaskSnapshot, TaskState, Tracker, blocking_with_cancel,
+};
 use crate::adb::AdbServer;
 use crate::archive::{self, ArchiveError};
 use crate::catalog::{
@@ -85,15 +87,6 @@ pub(super) struct Job {
 	pub mirror: Mirror,
 	pub serial: Option<String>,
 	pub streaming: bool,
-}
-
-/// Sets the flag when dropped, which stops a blocking extraction of an aborted job.
-struct CancelOnDrop(Arc<AtomicBool>);
-
-impl Drop for CancelOnDrop {
-	fn drop(&mut self) {
-		self.0.store(true, Ordering::Relaxed);
-	}
 }
 
 fn finish(job: &Job, deps: &Deps, tracker: &Tracker, result: Result<Option<PathBuf>, JobError>) {
@@ -192,7 +185,7 @@ fn check_space(dir: &Path, needed: u64) -> Result<(), JobError> {
 async fn run(
 	job: &Job,
 	deps: &Deps,
-	tracker: &Tracker,
+	tracker: &Arc<Tracker>,
 	slot: &Slot,
 	review: oneshot::Receiver<ReviewDecision>,
 ) -> Result<Option<PathBuf>, JobError> {
@@ -397,7 +390,7 @@ where
 
 async fn unpack(
 	job: &Job,
-	tracker: &Tracker,
+	tracker: &Arc<Tracker>,
 	archive_dir: &Path,
 	staging: &Path,
 ) -> Result<(), JobError> {
@@ -417,17 +410,21 @@ async fn unpack(
 			.ok_or_else(|| JobError::Failed(t!("dl.no_archive_local").into_owned()))?
 	};
 
-	let cancel = Arc::new(AtomicBool::new(false));
-	let _guard = CancelOnDrop(cancel.clone());
-	let progress = |done: u64, total: u64| tracker.bytes(done, Some(total));
-
-	tokio::task::block_in_place(|| -> Result<(), JobError> {
-		remove_if_exists(staging)?;
+	let (tracker, archive_dir, staging) = (
+		tracker.clone(),
+		archive_dir.to_path_buf(),
+		staging.to_path_buf(),
+	);
+	blocking_with_cancel(move |cancel| {
+		let progress = |done: u64, total: u64| tracker.bytes(done, Some(total));
+		remove_if_exists(&staging)?;
 		let volumes = archive::find_volumes(&first).map_err(io_failed(&first))?;
-		archive::extract_7z(&volumes, staging, Some(&password), &progress, &cancel)?;
-		extract_nested(staging, &password, &cancel)?;
-		remove_if_exists(archive_dir)
+		archive::extract_7z(&volumes, &staging, Some(&password), &progress, cancel)?;
+		extract_nested(&staging, &password, cancel)?;
+		remove_if_exists(&archive_dir)
 	})
+	.await
+	.map_err(|e| JobError::Failed(e.to_string()))?
 }
 
 /// Extra `.7z` archives next to install.txt (like `_data.7z`) are unpacked in

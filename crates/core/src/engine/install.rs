@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex as StdMutex};
 use tokio::sync::{Mutex, oneshot};
 
 use super::task::{
-	BrokenStream, SignatureConflict, TaskEntry, TaskKind, TaskSnapshot, TaskState, TempDir, Tracker,
+	BrokenStream, SignatureConflict, TaskEntry, TaskKind, TaskSnapshot, TaskState, TempDir,
+	Tracker, blocking_with_cancel,
 };
 use super::{Event, EventSink};
 use crate::adb::Device;
@@ -156,7 +157,7 @@ pub(super) async fn blocking<T: Send + 'static>(
 pub(super) async fn install_from(
 	ctx: &InstallContext,
 	source: &Path,
-	tracker: &Tracker,
+	tracker: &Arc<Tracker>,
 	review: oneshot::Receiver<ReviewDecision>,
 ) -> Result<(), SideloadError> {
 	tracker.stage(t!("inst.reading"));
@@ -445,7 +446,7 @@ async fn back_up_touched(
 
 /// Unpacks a `_data.7z` next to install.txt in folders installed by hand; mirror
 /// downloads are unpacked already. The archives stay.
-async fn unpack_side_archives(root: &Path, tracker: &Tracker) -> Result<(), SideloadError> {
+async fn unpack_side_archives(root: &Path, tracker: &Arc<Tracker>) -> Result<(), SideloadError> {
 	let root = root.to_path_buf();
 	let archives = {
 		let root = root.clone();
@@ -468,17 +469,16 @@ async fn unpack_side_archives(root: &Path, tracker: &Tracker) -> Result<(), Side
 			.to_string_lossy()
 			.into_owned();
 		tracker.stage(t!("inst.unpacking", name = name));
-		let progress = |done: u64, total: u64| tracker.bytes(done, Some(total));
-		let never = std::sync::atomic::AtomicBool::new(false);
-		let result = tokio::task::block_in_place(|| {
-			crate::archive::extract_7z(
-				std::slice::from_ref(&archive),
-				&root,
-				None,
-				&progress,
-				&never,
-			)
-		});
+		let (volume, root, tracker) = (archive.clone(), root.clone(), tracker.clone());
+		let result = blocking_with_cancel(move |cancel| {
+			let progress = |done: u64, total: u64| tracker.bytes(done, Some(total));
+			crate::archive::extract_7z(&[volume], &root, None, &progress, cancel)
+		})
+		.await
+		.map_err(|e| SideloadError::Zip {
+			path: archive.clone(),
+			message: e.to_string(),
+		})?;
 		result.map_err(|e| SideloadError::Zip {
 			path: archive.clone(),
 			message: match e {

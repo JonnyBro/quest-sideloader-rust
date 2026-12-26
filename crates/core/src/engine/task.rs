@@ -3,6 +3,7 @@
 
 use rust_i18n::t;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -265,6 +266,24 @@ pub(super) struct TaskEntry {
 	pub release: Option<String>,
 }
 
+struct CancelOnDrop(Arc<AtomicBool>);
+
+impl Drop for CancelOnDrop {
+	fn drop(&mut self) {
+		self.0.store(true, Ordering::Relaxed);
+	}
+}
+
+/// Runs `work` on a blocking thread and sets its flag once the task is aborted.
+/// `block_in_place` can't do that: an abort waits until it returns.
+pub(super) async fn blocking_with_cancel<T: Send + 'static>(
+	work: impl FnOnce(&AtomicBool) -> T + Send + 'static,
+) -> Result<T, tokio::task::JoinError> {
+	let cancel = Arc::new(AtomicBool::new(false));
+	let _guard = CancelOnDrop(cancel.clone());
+	tokio::task::spawn_blocking(move || work(&cancel)).await
+}
+
 /// Removes a folder when dropped, so aborted tasks clean up after themselves.
 pub(super) struct TempDir(pub PathBuf);
 
@@ -287,6 +306,23 @@ impl Drop for TempDir {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[tokio::test]
+	async fn aborting_the_task_stops_blocking_work() {
+		let (started_tx, started) = oneshot::channel();
+		let (stopped_tx, stopped) = oneshot::channel();
+		let task = tokio::spawn(blocking_with_cancel(move |cancel| {
+			let _ = started_tx.send(());
+			let deadline = Instant::now() + Duration::from_secs(10);
+			while !cancel.load(Ordering::Relaxed) && Instant::now() < deadline {
+				std::thread::sleep(Duration::from_millis(5));
+			}
+			let _ = stopped_tx.send(cancel.load(Ordering::Relaxed));
+		}));
+		started.await.unwrap();
+		task.abort();
+		assert!(stopped.await.unwrap(), "the flag is set on abort");
+	}
 
 	#[test]
 	fn rates_and_durations() {
