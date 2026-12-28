@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use super::actions::is_listed;
 use super::{AdbError, Device};
 
 static ALLOWED: AtomicBool = AtomicBool::new(false);
@@ -46,13 +47,22 @@ impl Su {
 			Self::Plain => format!("su {quoted}"),
 		}
 	}
+
+	/// One `pm`, `cmd`, `am` or `appops` command. `su` without `-c` stays in the
+	/// `kernel` SELinux context, which sees no system services; `shell` does.
+	fn wrap_service(self, command: &str) -> String {
+		match self {
+			Self::Dash => self.wrap(command),
+			Self::Plain => self.wrap(&format!("runcon u:r:shell:s0 {command}")),
+		}
+	}
 }
 
 const RESTRICTIONS: &str = "/data/system/users/0/package-restrictions.xml";
 const STAGED: &str = "/data/local/tmp/qsr-restrictions.xml";
 /// `PackageManager.COMPONENT_ENABLED_STATE_*`.
-const STATE_ENABLED: &str = "1";
-const STATE_DISABLED: &str = "2";
+pub(super) const STATE_ENABLED: &str = "1";
+pub(super) const STATE_DISABLED: &str = "2";
 
 /// Root's view of shared storage: `/sdcard` is a per-app mount that root may
 /// not have, `/data/media/0` is the same files.
@@ -73,6 +83,12 @@ impl Device {
 	/// `command` run by root, the way the `su` found by [`Self::has_root`] takes it.
 	pub(crate) fn su(&self, command: &str) -> String {
 		self.found_su().unwrap_or(Su::Dash).wrap(command)
+	}
+
+	/// Like [`Self::su`], for one command that talks to a system service. Files
+	/// stay with `su`: `shell` may not reach them where SELinux is enforced.
+	pub(crate) fn su_service(&self, command: &str) -> String {
+		self.found_su().unwrap_or(Su::Dash).wrap_service(command)
 	}
 
 	/// `su` already worked on this headset; never runs it.
@@ -130,13 +146,22 @@ impl Device {
 
 impl Device {
 	/// Some system apps come back on every boot whatever `pm` says; their state
-	/// in package-restrictions.xml (and its reserve copy) holds. Takes effect
-	/// after a restart. Root only.
+	/// in package-restrictions.xml (and its reserve copy) holds. Root only.
+	/// `true` when the app switches only after a restart: the system reads the
+	/// file at boot, so an edit alone doesn't reach the running system.
 	pub(crate) async fn set_enabled_on_boot(
 		&self,
 		package: &str,
 		disabled: bool,
-	) -> Result<(), AdbError> {
+	) -> Result<bool, AdbError> {
+		self.save_enabled(package, disabled).await?;
+		Ok(self
+			.disabled_packages()
+			.await
+			.map_or(true, |list| is_listed(&list, package) != disabled))
+	}
+
+	async fn save_enabled(&self, package: &str, disabled: bool) -> Result<(), AdbError> {
 		let (verb, value) = if disabled {
 			("disable", STATE_DISABLED)
 		} else {
@@ -145,7 +170,7 @@ impl Device {
 		// The system saves the state it holds to the file on its own, about ten
 		// seconds after a change; that also works where SELinux keeps root out.
 		let out = self
-			.shell(&self.su(&format!("pm {verb} {package}")))
+			.shell(&self.su_service(&format!("pm {verb} {package}")))
 			.await?;
 		tracing::info!(
 			"su pm {verb} {package}: {}",
@@ -406,6 +431,14 @@ mod tests {
 	fn quotes_and_maps_paths() {
 		assert_eq!(Su::Dash.wrap("tar -cf - ."), "su -c 'tar -cf - .'");
 		assert_eq!(Su::Plain.wrap("tar -cf - ."), "su 'tar -cf - .'");
+		assert_eq!(
+			Su::Dash.wrap_service("pm disable com.a"),
+			"su -c 'pm disable com.a'"
+		);
+		assert_eq!(
+			Su::Plain.wrap_service("pm disable com.a"),
+			"su 'runcon u:r:shell:s0 pm disable com.a'"
+		);
 		assert_eq!(
 			root_path("/sdcard/Android/data/com.a"),
 			"/data/media/0/Android/data/com.a"

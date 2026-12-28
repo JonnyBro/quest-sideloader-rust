@@ -540,9 +540,9 @@ hs.app_safety_on_title:
   ru: "Включить App Safety?"
   uk: "Увімкнути App Safety?"
 hs.app_safety_off_text:
-  en: "Turns off the App Safety checks, clears com.oculus.ocms data and restarts the headset's interface. A system update or a headset restart may turn the checks back on; if so, do this again. With root, the app itself is also turned off from the next restart."
-  ru: "Отключает проверки App Safety, очищает данные com.oculus.ocms и перезапускает интерфейс шлема. После обновления системы или перезагрузки шлема проверки могут включиться снова, тогда отключите их ещё раз. С root само приложение тоже отключается, начиная со следующей перезагрузки."
-  uk: "Вимикає перевірки App Safety, очищає дані com.oculus.ocms і перезапускає інтерфейс шолома. Після оновлення системи або перезавантаження шолома перевірки можуть увімкнутися знову, тоді вимкніть їх ще раз. З root сам застосунок теж вимикається, починаючи з наступного перезавантаження."
+  en: "With root, the app itself is turned off and the headset's interface restarts. Without root, this turns off its checks, clears com.oculus.ocms data and restarts the interface. That works only on older firmware, and a system update or a headset restart may turn the checks back on; if so, do this again."
+  ru: "С root отключается само приложение и перезапускается интерфейс шлема. Без root отключаются только его проверки, очищаются данные com.oculus.ocms и перезапускается интерфейс. Это работает лишь на старых прошивках, а после обновления системы или перезагрузки шлема проверки могут включиться снова, тогда отключите их ещё раз."
+  uk: "З root вимикається сам застосунок і перезапускається інтерфейс шолома. Без root вимикаються лише його перевірки, очищаються дані com.oculus.ocms і перезапускається інтерфейс. Це працює тільки на старих прошивках, а після оновлення системи або перезавантаження шолома перевірки можуть увімкнутися знову, тоді вимкніть їх ще раз."
 hs.app_safety_on_text:
   en: "Turns the App Safety checks back on, clears com.oculus.ocms data and restarts the headset's interface. Sideloaded apps may be flagged or blocked again."
   ru: "Возвращает проверки App Safety, очищает данные com.oculus.ocms и перезапускает интерфейс шлема. Установленные вручную приложения снова могут помечаться или блокироваться."
@@ -740,9 +740,9 @@ hs.updates_on:
   ru: "Включить обновления ОС"
   uk: "Увімкнути оновлення ОС"
 hs.updates_hint:
-  en: "Disables or enables com.oculus.updater, the app that downloads and installs headset firmware. Newer firmware may not allow disabling it. With root, its saved state is changed, which takes effect after a restart."
-  ru: "Отключает или включает com.oculus.updater, приложение, которое скачивает и ставит прошивки шлема. Новые прошивки могут не дать его отключить. С root меняется его сохраненное состояние, оно применится после перезагрузки."
-  uk: "Вимикає або вмикає com.oculus.updater, застосунок, який завантажує та встановлює прошивки шолома. Нові прошивки можуть не дати його вимкнути. З root змінюється його збережений стан, він застосується після перезавантаження."
+  en: "Disables or enables com.oculus.updater, the app that downloads and installs headset firmware. Disabling needs root, and sometimes a restart; the app tells you if so."
+  ru: "Отключает или включает com.oculus.updater, приложение, которое скачивает и ставит прошивки шлема. Для отключения нужен root, а иногда и перезагрузка, тогда программа об этом скажет."
+  uk: "Вимикає або вмикає com.oculus.updater, застосунок, який завантажує та встановлює прошивки шолома. Для вимкнення потрібен root, а іноді й перезавантаження, тоді програма про це скаже."
 hs.store_off:
   en: "Turn off Store"
   ru: "Отключить Store"

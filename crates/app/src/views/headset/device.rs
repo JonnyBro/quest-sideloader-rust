@@ -512,6 +512,8 @@ impl HeadsetView {
 				Blockable::OsUpdates => d.updates_blocked,
 				Blockable::Store => d.store_blocked,
 			});
+			let needs_root =
+				what == Blockable::OsUpdates && blocked == Some(false) && !self.root_works();
 			let (block, unblock, hint) = match what {
 				Blockable::OsUpdates => (
 					t!("hs.updates_off"),
@@ -528,7 +530,7 @@ impl HeadsetView {
 				})
 				.outline()
 				.small()
-				.disabled(blocked.is_none())
+				.disabled(blocked.is_none() || needs_root)
 				.tooltip(hint)
 				.on_click(cx.listener(move |this, _, _, _| {
 					let blocked = blocked != Some(true);

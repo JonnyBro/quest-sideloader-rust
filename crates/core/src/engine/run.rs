@@ -536,22 +536,21 @@ pub(super) async fn run(
 				let (device, sink) = (state.adb.device(serial), state.sink.clone());
 				tokio::spawn(async move {
 					match device.set_app_safety(enabled).await {
-						Ok((checks, restart)) => {
-							let list = checks
+						Ok(change) => {
+							let list = change
+								.checks
 								.iter()
 								.map(|c| format!("{} = {}", c.name, c.value))
 								.collect::<Vec<_>>()
 								.join(", ");
-							// With root the app itself is switched from the next boot, which is
-							// what counts; flags some firmware won't let anyone change are only listed.
-							if restart || checks.iter().all(|c| c.applied) {
+							if change.done {
 								let mut done = if enabled {
 									t!("eng.app_safety_on", checks = list)
 								} else {
 									t!("eng.app_safety_off", checks = list)
 								}
 								.into_owned();
-								if restart {
+								if change.restart {
 									done = restart_note(done);
 								}
 								sink.emit(Event::Notice(done));
@@ -565,6 +564,8 @@ pub(super) async fn run(
 							t!("eng.app_safety_failed", error = e).into_owned(),
 						)),
 					}
+					// With root the list of disabled apps changed too.
+					devices::spawn_fetch_info(device, sink);
 				});
 			}
 			Command::MirrorScreen { serial, eye } => {

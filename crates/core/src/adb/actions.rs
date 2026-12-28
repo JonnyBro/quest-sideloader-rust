@@ -6,6 +6,7 @@ use tokio::io::AsyncReadExt;
 
 use super::AdbError;
 use super::device::Device;
+use super::root::{STATE_DISABLED, STATE_ENABLED};
 use super::sync::timed;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,6 +294,16 @@ const APP_SAFETY_FLAGS: &[(&str, &str)] = &[
 ];
 const APP_SAFETY_OPS: &[&str] = &["RUN_IN_BACKGROUND", "START_FOREGROUND"];
 const APP_SAFETY_PACKAGE: &str = "com.oculus.appsafety";
+/// The headset's interface; it starts again by itself.
+const RESTART_SHELL: &str = "am force-stop com.oculus.vrshell";
+
+#[derive(Debug, Clone)]
+pub struct SafetyChange {
+	pub checks: Vec<SafetyCheck>,
+	pub done: bool,
+	/// The rest of the change waits for a restart.
+	pub restart: bool,
+}
 
 #[derive(Debug, Clone)]
 pub struct SafetyCheck {
@@ -302,7 +313,7 @@ pub struct SafetyCheck {
 }
 
 /// `pm list packages` output has `package:<name>` lines.
-fn is_listed(list: &str, package: &str) -> bool {
+pub(super) fn is_listed(list: &str, package: &str) -> bool {
 	list.lines()
 		.any(|line| line.trim().strip_prefix("package:") == Some(package))
 }
@@ -543,19 +554,23 @@ impl Device {
 		Ok(())
 	}
 
-	async fn disabled_packages(&self) -> Result<String, AdbError> {
+	pub(super) async fn disabled_packages(&self) -> Result<String, AdbError> {
 		self.shell_ok("pm list packages -d").await
 	}
 
 	/// Fails when the app didn't change state: newer firmware refuses to
 	/// disable some system apps, and `pm` doesn't always say so.
-	/// `Ok(true)` when the change holds only after the headset restarts.
+	/// `Ok(true)` when the app switches only after the headset restarts.
 	pub async fn set_blocked(&self, what: Blockable, blocked: bool) -> Result<bool, AdbError> {
 		let package = what.package();
 		// The updater turns itself back on at boot unless its saved state says otherwise.
-		if what == Blockable::OsUpdates && self.has_root().await {
-			self.set_enabled_on_boot(package, blocked).await?;
-			return Ok(true);
+		if what == Blockable::OsUpdates {
+			if self.has_root().await {
+				return self.set_enabled_on_boot(package, blocked).await;
+			}
+			if blocked {
+				return Err(AdbError::Server(t!("adb.updates_need_root").into_owned()));
+			}
 		}
 		let command = if blocked {
 			format!("pm disable-user --user 0 {package}")
@@ -569,7 +584,7 @@ impl Device {
 		if now != blocked && self.has_root().await {
 			let verb = if blocked { "disable" } else { "enable" };
 			out = self
-				.shell(&self.su(&format!("pm {verb} {package}")))
+				.shell(&self.su_service(&format!("pm {verb} {package}")))
 				.await?;
 			now = is_listed(&self.disabled_packages().await?, package);
 		}
@@ -600,12 +615,35 @@ impl Device {
 	}
 
 	/// Turns App Safety (the binary and PHA checks that flag sideloaded apps)
-	/// on or off, then reads every setting back.
-	/// The flag is `true` when part of the change holds only after a restart.
-	pub async fn set_app_safety(
-		&self,
-		enabled: bool,
-	) -> Result<(Vec<SafetyCheck>, bool), AdbError> {
+	/// on or off. With root the app itself goes off; without it only its
+	/// settings do, which newer firmware refuses.
+	pub async fn set_app_safety(&self, enabled: bool) -> Result<SafetyChange, AdbError> {
+		let root = self.has_root().await;
+		let app_state = SafetyCheck {
+			name: format!("{APP_SAFETY_PACKAGE} enabled"),
+			value: if enabled {
+				STATE_ENABLED
+			} else {
+				STATE_DISABLED
+			}
+			.to_owned(),
+			applied: true,
+		};
+		if root && !enabled {
+			let restart = self.set_enabled_on_boot(APP_SAFETY_PACKAGE, true).await?;
+			// The interface may remember earlier verdicts. Not after a file edit:
+			// a force-stop has the system save the file from memory, over the edit.
+			if !restart {
+				self.shell_or_root(RESTART_SHELL, true).await?;
+			}
+			return Ok(SafetyChange {
+				checks: vec![app_state],
+				done: true,
+				restart,
+			});
+		}
+		// Turning it on resets the settings with root too: they may have been
+		// turned off without it.
 		let (flag, mode) = if enabled {
 			("true", "allow")
 		} else {
@@ -624,26 +662,13 @@ impl Device {
 			[
 				"pm clear com.oculus.ocms",
 				"am force-stop com.oculus.appsafety",
-				"am force-stop com.oculus.vrshell",
+				RESTART_SHELL,
 			]
 			.map(str::to_owned),
 		);
-		// Newer firmware lets shell change only allowlisted flags, so a refusal
-		// is tried again as root. Some roots can't reach system services, so
-		// root never goes first. What still fails shows up in the checks below.
-		let root = self.has_root().await;
+		// What fails shows up in the checks below.
 		for command in &commands {
-			let mut out = self.shell(command).await?;
-			if !out.success() && root {
-				out = self.shell(&self.su(command)).await?;
-			}
-			if !out.success() {
-				let reason = [out.stderr.trim(), out.stdout.trim()].join(" ");
-				tracing::warn!(
-					"{command}: {}",
-					reason.lines().next().unwrap_or_default().trim()
-				);
-			}
+			self.shell_or_root(command, root).await?;
 		}
 
 		let mut checks = Vec::new();
@@ -678,17 +703,36 @@ impl Device {
 				value,
 			});
 		}
-		// With root the app itself goes off too, from the next boot on.
+		// Last: the force-stop above has the system save the file from memory.
+		let mut restart = false;
 		if root {
-			self.set_enabled_on_boot(APP_SAFETY_PACKAGE, !enabled)
-				.await?;
-			checks.push(SafetyCheck {
-				name: format!("{APP_SAFETY_PACKAGE} enabled"),
-				value: if enabled { "1" } else { "2" }.to_owned(),
-				applied: true,
-			});
+			restart = self.set_enabled_on_boot(APP_SAFETY_PACKAGE, false).await?;
+			checks.push(app_state);
 		}
-		Ok((checks, root))
+		Ok(SafetyChange {
+			// With root the app itself is what counts; settings some firmware
+			// won't let anyone change are only listed.
+			done: root || checks.iter().all(|c| c.applied),
+			checks,
+			restart,
+		})
+	}
+
+	/// Newer firmware lets shell change only allowlisted settings, so a refusal
+	/// is tried again as root. A failure only goes to the log.
+	async fn shell_or_root(&self, command: &str, root: bool) -> Result<(), AdbError> {
+		let mut out = self.shell(command).await?;
+		if !out.success() && root {
+			out = self.shell(&self.su_service(command)).await?;
+		}
+		if !out.success() {
+			let reason = [out.stderr.trim(), out.stdout.trim()].join(" ");
+			tracing::warn!(
+				"{command}: {}",
+				reason.lines().next().unwrap_or_default().trim()
+			);
+		}
+		Ok(())
 	}
 
 	pub async fn app_usage(&self) -> Result<HashMap<String, AppUsage>, AdbError> {
@@ -1128,6 +1172,21 @@ mod tests {
 		assert_eq!(Tweak::TextureSize.values("1800x1920; reboot"), None);
 		assert_eq!(Tweak::TextureSize.values("10x10"), None);
 		assert_eq!(Tweak::RefreshRate.values("1; reboot"), None);
+	}
+
+	#[tokio::test]
+	async fn os_updates_go_off_only_with_root() {
+		let fake = super::super::testing::FakeAdb::start().await;
+		let device =
+			super::super::AdbServer::with_port(Some("/no/adb".into()), fake.port).device("SER1");
+		assert!(
+			device
+				.set_blocked(Blockable::OsUpdates, true)
+				.await
+				.is_err()
+		);
+		let rec = fake.recorded.lock().unwrap();
+		assert!(!rec.shell.iter().any(|c| c.contains("disable")));
 	}
 
 	#[test]

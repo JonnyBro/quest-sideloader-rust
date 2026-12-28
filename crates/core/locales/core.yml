@@ -955,6 +955,10 @@ adb.command_failed:
   en: "`%{command}` failed: %{detail}"
   ru: "`%{command}` завершилась с ошибкой: %{detail}"
   uk: "`%{command}` завершилася з помилкою: %{detail}"
+adb.updates_need_root:
+  en: "only root can turn OS updates off"
+  ru: "обновления ОС отключает только root"
+  uk: "оновлення ОС вимикає лише root"
 adb.name_taken:
   en: "%{name} already exists in this folder"
   ru: "%{name} уже есть в этой папке"
