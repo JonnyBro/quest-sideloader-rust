@@ -176,10 +176,11 @@ pub async fn list(device: &Device, package: &str) -> Result<Vec<SaveFile>, AdbEr
 			.await?
 			.stdout,
 	);
-	if let Some(command) = private_access(device, package)
-		.await
-		.wrap(package, &find(&format!("/data/data/{package}")))
-	{
+	if let Some(command) = private_access(device, package).await.wrap(
+		device,
+		package,
+		&find(&format!("/data/data/{package}")),
+	) {
 		files.extend(parse(&device.shell(&command).await?.stdout));
 	}
 	files.sort_by(|a, b| (!a.private(), &a.path).cmp(&(!b.private(), &b.path)));
@@ -222,7 +223,7 @@ async fn read_raw(device: &Device, package: &str, path: &str) -> Result<String, 
 	let command = if path.starts_with("/data/data/") {
 		private_access(device, package)
 			.await
-			.wrap(package, &cat)
+			.wrap(device, package, &cat)
 			.ok_or_else(|| AdbError::Server(t!("edit.no_access").into_owned()))?
 	} else {
 		cat
@@ -271,7 +272,7 @@ pub async fn write(device: &Device, package: &str, path: &str, text: &str) -> Re
 		let command = match private_access(device, package).await {
 			// `cat >` keeps the owner, mode and label; a file that refuses to be
 			// opened for writing is made again with them.
-			Access::Root => crate::adb::su(&format!(
+			Access::Root => device.su(&format!(
 				"f={f}; o=$(stat -c %u:%g \"$f\") && m=$(stat -c %a \"$f\") && \
 				c=$(ls -Zd \"$f\" | cut -d ' ' -f 1) && \
 				{{ cat {staged} > \"$f\" || {{ rm -f \"$f\" && cp {staged} \"$f\"; }}; }} && \

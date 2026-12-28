@@ -405,10 +405,8 @@ impl Device {
 		))
 		.await?;
 		if self.has_root().await {
-			self.shell(&super::su(
-				"find /data/data/*/cache -mindepth 1 -delete 2>/dev/null",
-			))
-			.await?;
+			self.shell(&self.su("find /data/data/*/cache -mindepth 1 -delete 2>/dev/null"))
+				.await?;
 		}
 		let after = self.free_on_data().await;
 		Ok(after
@@ -571,7 +569,7 @@ impl Device {
 		if now != blocked && self.has_root().await {
 			let verb = if blocked { "disable" } else { "enable" };
 			out = self
-				.shell(&super::su(&format!("pm {verb} {package}")))
+				.shell(&self.su(&format!("pm {verb} {package}")))
 				.await?;
 			now = is_listed(&self.disabled_packages().await?, package);
 		}
@@ -637,7 +635,7 @@ impl Device {
 		for command in &commands {
 			let mut out = self.shell(command).await?;
 			if !out.success() && root {
-				out = self.shell(&super::su(command)).await?;
+				out = self.shell(&self.su(command)).await?;
 			}
 			if !out.success() {
 				let reason = [out.stderr.trim(), out.stdout.trim()].join(" ");
@@ -739,7 +737,7 @@ impl Device {
 		let chips = self.shell(CHIPS).await.ok();
 		// Thermal zones are closed to shell.
 		let sensors = if granted {
-			self.shell(&super::su(SENSORS)).await.ok()
+			self.shell(&self.su(SENSORS)).await.ok()
 		} else {
 			None
 		};

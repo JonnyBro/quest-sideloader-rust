@@ -182,11 +182,11 @@ pub(crate) enum Access {
 
 impl Access {
 	/// `command` run as the app or as root, or `None` without access.
-	pub(crate) fn wrap(self, package: &str, command: &str) -> Option<String> {
+	pub(crate) fn wrap(self, device: &Device, package: &str, command: &str) -> Option<String> {
 		match self {
 			Self::None => None,
 			Self::RunAs => Some(format!("run-as {} {command}", shell_words::quote(package))),
-			Self::Root => Some(crate::adb::su(command)),
+			Self::Root => Some(device.su(command)),
 		}
 	}
 }
@@ -206,7 +206,7 @@ async fn stage_private_data(
 		Access::RunAs
 	};
 	let read = access
-		.wrap(package, &format!("tar -cf - -C {src} ."))
+		.wrap(device, package, &format!("tar -cf - -C {src} ."))
 		.expect("root or run-as");
 	let out = device
 		.shell(&format!(
@@ -301,7 +301,11 @@ pub async fn back_up(
 				remote.clone()
 			};
 			let command = access
-				.wrap(package, &format!("cat {}", shell_words::quote(&path)))
+				.wrap(
+					device,
+					package,
+					&format!("cat {}", shell_words::quote(&path)),
+				)
 				.expect("root or run-as");
 			match device.shell_to_file(&command, local).await {
 				Ok((Some(0), _)) => {
@@ -393,7 +397,7 @@ pub async fn restore(
 			// Root's tar keeps the owners from the archive (shell's), so those files
 			// get the app's owner and SELinux label back. Only shell's and root's:
 			// `lib` is a link owned by system, and -h keeps chown off its target.
-			crate::adb::su(&format!(
+			device.su(&format!(
 				"d={dest}; u=$(stat -c %u \"$d\") && tar -xf - -C \"$d\" && find \"$d\" \\( -user 2000 -o -user 0 \\) -exec chown -h \"$u:$u\" {{}} + && restorecon -R \"$d\"",
 				dest = q(&dest),
 			))

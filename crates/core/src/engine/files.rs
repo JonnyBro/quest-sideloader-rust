@@ -108,7 +108,7 @@ pub(super) fn spawn_diagnostics(
 			let root = device.has_root().await;
 			let as_root = |command: &str| {
 				if root {
-					crate::adb::su(command)
+					device.su(command)
 				} else {
 					command.to_owned()
 				}

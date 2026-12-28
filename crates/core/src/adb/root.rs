@@ -1,6 +1,6 @@
 //! `su` on a rooted headset. Off unless the user turns it on.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -8,8 +8,22 @@ use std::time::Duration;
 use super::{AdbError, Device};
 
 static ALLOWED: AtomicBool = AtomicBool::new(false);
+/// How `su` takes a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Su {
+	/// `su -c <command>`: Magisk and most others.
+	Dash,
+	/// `su <command>`: joins its arguments and has no `-c`.
+	Plain,
+}
+
 /// Serials where `su` worked; a refusal isn't kept, so allowing it later works.
-static FOUND: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+static FOUND: Mutex<Option<HashMap<String, Su>>> = Mutex::new(None);
+/// Magisk may hold the first `su` until the user allows Shell on the headset.
+const SU_TIMEOUT: Duration = Duration::from_secs(30);
+/// Two words on purpose: a `su` without `-c` may still run `su -c id`, but
+/// loses everything after the first word.
+const PROBE: &str = "id -u";
 
 pub fn allow_root(allowed: bool) {
 	ALLOWED.store(allowed, Ordering::Relaxed);
@@ -23,10 +37,15 @@ pub fn root_allowed() -> bool {
 	ALLOWED.load(Ordering::Relaxed)
 }
 
-/// `command` run by root, quoted for the device shell. This `su` joins its
-/// arguments and runs them as a shell command; it has no `-c`.
-pub(crate) fn su(command: &str) -> String {
-	format!("su {}", shell_words::quote(command))
+impl Su {
+	/// `command` run by root, quoted for the device shell.
+	fn wrap(self, command: &str) -> String {
+		let quoted = shell_words::quote(command);
+		match self {
+			Self::Dash => format!("su -c {quoted}"),
+			Self::Plain => format!("su {quoted}"),
+		}
+	}
 }
 
 const RESTRICTIONS: &str = "/data/system/users/0/package-restrictions.xml";
@@ -46,14 +65,19 @@ pub(crate) fn root_path(path: &str) -> String {
 }
 
 impl Device {
+	fn found_su(&self) -> Option<Su> {
+		let found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+		found.as_ref()?.get(self.serial()).copied()
+	}
+
+	/// `command` run by root, the way the `su` found by [`Self::has_root`] takes it.
+	pub(crate) fn su(&self, command: &str) -> String {
+		self.found_su().unwrap_or(Su::Dash).wrap(command)
+	}
+
 	/// `su` already worked on this headset; never runs it.
 	pub fn root_known(&self) -> bool {
-		ALLOWED.load(Ordering::Relaxed)
-			&& FOUND
-				.lock()
-				.unwrap_or_else(|e| e.into_inner())
-				.as_ref()
-				.is_some_and(|f| f.contains(self.serial()))
+		ALLOWED.load(Ordering::Relaxed) && self.found_su().is_some()
 	}
 
 	/// Drops the cached answer: a restart may have taken root away.
@@ -71,29 +95,36 @@ impl Device {
 		if self.root_known() {
 			return true;
 		}
-		match self.shell(&su("id")).await {
-			Ok(out) if out.stdout.contains("uid=0") => {
-				tracing::info!(serial = %self.serial(), "root is available");
+		match self.probe_su().await {
+			Ok(kind) => {
+				tracing::info!(serial = %self.serial(), ?kind, "root is available");
 				FOUND
 					.lock()
 					.unwrap_or_else(|e| e.into_inner())
-					.get_or_insert_with(HashSet::new)
-					.insert(self.serial().to_owned());
+					.get_or_insert_with(HashMap::new)
+					.insert(self.serial().to_owned(), kind);
 				true
 			}
-			Ok(out) => {
-				tracing::info!(
-					serial = %self.serial(),
-					"no root: {}",
-					[out.stderr.trim(), out.stdout.trim()].concat()
-				);
-				false
-			}
-			Err(e) => {
-				tracing::info!(serial = %self.serial(), "no root: {e}");
+			Err(reason) => {
+				tracing::info!(serial = %self.serial(), "no root: {reason}");
 				false
 			}
 		}
+	}
+
+	async fn probe_su(&self) -> Result<Su, String> {
+		let mut refusals = Vec::new();
+		for kind in [Su::Dash, Su::Plain] {
+			let out = self
+				.shell_with_timeout(&kind.wrap(PROBE), SU_TIMEOUT)
+				.await
+				.map_err(|e| e.to_string())?;
+			if out.stdout.trim() == "0" {
+				return Ok(kind);
+			}
+			refusals.push([out.stderr.trim(), out.stdout.trim()].concat());
+		}
+		Err(refusals.join("; "))
 	}
 }
 
@@ -113,7 +144,9 @@ impl Device {
 		};
 		// The system saves the state it holds to the file on its own, about ten
 		// seconds after a change; that also works where SELinux keeps root out.
-		let out = self.shell(&su(&format!("pm {verb} {package}"))).await?;
+		let out = self
+			.shell(&self.su(&format!("pm {verb} {package}")))
+			.await?;
 		tracing::info!(
 			"su pm {verb} {package}: {}",
 			[out.stdout.trim(), out.stderr.trim()].join(" ").trim()
@@ -192,7 +225,7 @@ impl Device {
 			f = shell_words::quote(file),
 			e = shell_words::quote(&expression),
 		);
-		let out = self.shell(&su(&script)).await?;
+		let out = self.shell(&self.su(&script)).await?;
 		if out.success() {
 			Ok(())
 		} else {
@@ -235,7 +268,7 @@ impl Device {
 			if [ \"$(head -c 3 \"$f\")\" = ABX ]; then echo ABX; abx2xml \"$f\" \"$t\" >/dev/null && cat \"$t\"; \
 			else echo XML; cat \"$f\"; fi; r=$?; rm -f \"$t\"; exit $r"
 		);
-		let out = self.shell(&su(&script)).await?;
+		let out = self.shell(&self.su(&script)).await?;
 		if out.exit_code == Some(3) {
 			return Ok(None);
 		}
@@ -278,7 +311,7 @@ impl Device {
 			"f={f}; b=/data/local/tmp/$(basename \"$f\").qsr-backup; \
 			[ -f \"$b\" ] || cp \"$f\" \"$b\"; {convert} && {copy}"
 		);
-		let mut out = self.shell(&su(&script)).await?;
+		let mut out = self.shell(&self.su(&script)).await?;
 		// On Quest root may not open the file for writing, yet deleting it and
 		// creating a new one works; owner, mode and label are put back by hand.
 		if !out.success() {
@@ -288,10 +321,10 @@ impl Device {
 				c=$(ls -Z \"$f\" | cut -d ' ' -f 1) && rm -f \"$f\" && {{ cp {source} \"$f\" || {{ cp \"$b\" \"$f\"; false; }}; }} && \
 				chown \"$o\" \"$f\" && chmod \"$m\" \"$f\" && {{ chcon \"$c\" \"$f\" || restorecon \"$f\"; }}"
 			);
-			out = self.shell(&su(&replace)).await?;
+			out = self.shell(&self.su(&replace)).await?;
 		}
 		let _ = self
-			.shell(&su(&format!("rm -f {STAGED} {STAGED}.abx")))
+			.shell(&self.su(&format!("rm -f {STAGED} {STAGED}.abx")))
 			.await;
 		if !out.success() {
 			return Err(AdbError::Server(format!(
@@ -371,13 +404,34 @@ mod tests {
 
 	#[test]
 	fn quotes_and_maps_paths() {
-		assert_eq!(su("id"), "su id");
-		assert_eq!(su("tar -cf - ."), "su 'tar -cf - .'");
+		assert_eq!(Su::Dash.wrap("tar -cf - ."), "su -c 'tar -cf - .'");
+		assert_eq!(Su::Plain.wrap("tar -cf - ."), "su 'tar -cf - .'");
 		assert_eq!(
 			root_path("/sdcard/Android/data/com.a"),
 			"/data/media/0/Android/data/com.a"
 		);
 		assert_eq!(root_path("/data/data/com.a"), "/data/data/com.a");
+	}
+
+	#[tokio::test]
+	async fn tells_which_su_the_headset_has() {
+		let magisk = [("su -c 'id -u'", "0\n")];
+		// Without `-c` support only the first word runs.
+		let plain = [("su -c 'id -u'", "uid=0(root)\n"), ("su 'id -u'", "0\n")];
+		let refused = [("su ", "Permission denied\n")];
+		for (answers, expected) in [
+			(&magisk[..], Some(Su::Dash)),
+			(&plain[..], Some(Su::Plain)),
+			(&refused[..], None),
+		] {
+			let fake = super::super::testing::FakeAdb::start().await;
+			for (command, stdout) in answers {
+				fake.recorded.lock().unwrap().answer(command, stdout);
+			}
+			let device = super::super::AdbServer::with_port(Some("/no/adb".into()), fake.port)
+				.device("SER1");
+			assert_eq!(device.probe_su().await.ok(), expected);
+		}
 	}
 
 	#[test]

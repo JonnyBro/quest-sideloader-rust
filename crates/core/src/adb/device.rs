@@ -463,7 +463,7 @@ impl Device {
 		}
 		let package = app_dir.rsplit('/').next().unwrap_or_default();
 		let q = |s: &str| shell_words::quote(s).into_owned();
-		let command = super::su(&format!(
+		let command = self.su(&format!(
 			"u=$(stat -c %u {data}) && find {dir} -user 2000 -exec chown -h \"$u\" {{}} +",
 			data = q(&format!("/data/data/{package}")),
 			dir = q(&super::root_path(&app_dir)),

@@ -11,7 +11,7 @@ impl Device {
 	/// Uids with a rule in our chain; empty when there is no chain yet.
 	pub async fn offline_uids(&self) -> Result<Vec<u32>, AdbError> {
 		let out = self
-			.shell(&super::su(&format!("iptables -S {CHAIN} 2>/dev/null")))
+			.shell(&self.su(&format!("iptables -S {CHAIN} 2>/dev/null")))
 			.await?;
 		Ok(parse_rules(&out.stdout))
 	}
@@ -36,7 +36,7 @@ impl Device {
 				$t -X {CHAIN} 2>/dev/null; fi; done; true"
 			)
 		};
-		let out = self.shell(&super::su(&script)).await?;
+		let out = self.shell(&self.su(&script)).await?;
 		if !out.success() {
 			return Err(AdbError::Server(format!(
 				"iptables: {}",

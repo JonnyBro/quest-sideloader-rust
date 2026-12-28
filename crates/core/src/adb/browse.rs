@@ -224,7 +224,7 @@ impl Device {
 		if in_storage(path) {
 			Ok(command.to_owned())
 		} else if self.has_root().await {
-			Ok(super::su(command))
+			Ok(self.su(command))
 		} else {
 			Err(AdbError::Server(
 				rust_i18n::t!("err.root_needed").into_owned(),
@@ -265,7 +265,7 @@ impl Device {
 		};
 		if !out.success() && out.exit_code != Some(4) && in_storage(path) && self.has_root().await {
 			out = self
-				.shell(&super::su(&script(&super::root_path(path))))
+				.shell(&self.su(&script(&super::root_path(path))))
 				.await?;
 		}
 		match out.exit_code {
@@ -326,7 +326,7 @@ impl Device {
 		let mut out = self.shell(&script(path)).await?;
 		if !out.success() && self.has_root().await {
 			out = self
-				.shell(&super::su(&script(&super::root_path(path))))
+				.shell(&self.su(&script(&super::root_path(path))))
 				.await?;
 		}
 		let _ = self.shell(&format!("rm -f {staged}")).await;
@@ -365,7 +365,7 @@ impl Device {
 			Ok(()) => self.place_staged(&staged, dir, name).await,
 			Err(e) => Err(e),
 		};
-		let _ = self.shell(&super::su(&format!("rm -rf {staging}"))).await;
+		let _ = self.shell(&self.su(&format!("rm -rf {staging}"))).await;
 		result
 	}
 
@@ -387,7 +387,7 @@ impl Device {
 			t = shell_words::quote(&join(&dir, name)),
 		);
 		let out = self
-			.shell_with_timeout(&super::su(&script), PASTE_TIMEOUT)
+			.shell_with_timeout(&self.su(&script), PASTE_TIMEOUT)
 			.await?;
 		if out.success() {
 			Ok(())
@@ -404,8 +404,8 @@ impl Device {
 	}
 
 	/// `command` as root, or as is inside `/sdcard`.
-	fn wrap(root: bool, command: String) -> String {
-		if root { super::su(&command) } else { command }
+	fn wrap(&self, root: bool, command: String) -> String {
+		if root { self.su(&command) } else { command }
 	}
 
 	/// Root's view of `path` when running as root.
@@ -432,7 +432,7 @@ impl Device {
 			if let Some(parent) = local.parent() {
 				let _ = tokio::fs::create_dir_all(parent).await;
 			}
-			let command = super::su(&format!(
+			let command = self.su(&format!(
 				"cat {}",
 				shell_words::quote(&super::root_path(remote))
 			));
@@ -461,7 +461,7 @@ impl Device {
 		} else {
 			format!("mkdir {path}")
 		};
-		self.shell_ok(&Self::wrap(root, command)).await.map(drop)
+		self.shell_ok(&self.wrap(root, command)).await.map(drop)
 	}
 
 	/// An existing `to` is never replaced.
@@ -473,7 +473,7 @@ impl Device {
 		}
 		let root = self.writes_as_root(&[dir]).await?;
 		let out = self
-			.shell(&Self::wrap(
+			.shell(&self.wrap(
 				root,
 				format!(
 					"[ -e {target} ] && exit 3; mv {source} {target}",
@@ -558,7 +558,7 @@ impl Device {
 		}
 		let script = format!("{}; {}", checks.join("; "), commands.join(" && "));
 		let out = self
-			.shell_with_timeout(&Self::wrap(root, script), PASTE_TIMEOUT)
+			.shell_with_timeout(&self.wrap(root, script), PASTE_TIMEOUT)
 			.await?;
 		match out.exit_code {
 			Some(0) => Ok(()),
@@ -586,7 +586,7 @@ impl Device {
 			.iter()
 			.map(|p| shell_words::quote(&Self::view(root, p)).into_owned())
 			.collect();
-		self.shell_ok(&Self::wrap(root, format!("rm -rf {}", quoted.join(" "))))
+		self.shell_ok(&self.wrap(root, format!("rm -rf {}", quoted.join(" "))))
 			.await
 			.map(drop)
 	}
