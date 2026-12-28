@@ -507,40 +507,24 @@ impl HeadsetView {
 		let details = self.device_details();
 		let has_wifi = details.is_some_and(|d| d.wifi_ip.is_some());
 		let mtp = details.and_then(|d| d.mtp);
-		let block_button = |what: Blockable| {
-			let blocked = details.and_then(|d| match what {
-				Blockable::OsUpdates => d.updates_blocked,
-				Blockable::Store => d.store_blocked,
-			});
-			let needs_root =
-				what == Blockable::OsUpdates && blocked == Some(false) && !self.root_works();
-			let (block, unblock, hint) = match what {
-				Blockable::OsUpdates => (
-					t!("hs.updates_off"),
-					t!("hs.updates_on"),
-					t!("hs.updates_hint"),
-				),
-				Blockable::Store => (t!("hs.store_off"), t!("hs.store_on"), t!("hs.store_hint")),
-			};
-			Button::new(what.package())
-				.label(if blocked == Some(true) {
-					unblock
-				} else {
-					block
-				})
-				.outline()
-				.small()
-				.disabled(blocked.is_none() || needs_root)
-				.tooltip(hint)
-				.on_click(cx.listener(move |this, _, _, _| {
-					let blocked = blocked != Some(true);
-					this.send(|serial| Command::SetBlocked {
-						serial,
-						what,
-						blocked,
-					});
-				}))
-		};
+		let store_blocked = details.and_then(|d| d.store_blocked);
+		let store = Button::new("store")
+			.label(if store_blocked == Some(true) {
+				t!("hs.store_on")
+			} else {
+				t!("hs.store_off")
+			})
+			.outline()
+			.small()
+			.disabled(store_blocked.is_none())
+			.tooltip(t!("hs.store_hint"))
+			.on_click(cx.listener(move |this, _, _, _| {
+				this.send(|serial| Command::SetBlocked {
+					serial,
+					what: Blockable::Store,
+					blocked: store_blocked != Some(true),
+				});
+			}));
 		let connection = h_flex()
 			.gap_2()
 			.flex_wrap()
@@ -597,8 +581,8 @@ impl HeadsetView {
 		let system = h_flex()
 			.gap_2()
 			.flex_wrap()
-			.child(block_button(Blockable::OsUpdates))
-			.child(block_button(Blockable::Store))
+			.child(self.updates_menu())
+			.child(store)
 			.child(self.proximity_menu())
 			.child(self.app_safety_menu())
 			.child({
@@ -846,6 +830,59 @@ impl HeadsetView {
 						Command::SetProximity {
 							serial: serial.clone(),
 							enabled,
+						},
+					));
+				}
+				menu
+			})
+	}
+
+	fn updates_menu(&self) -> impl IntoElement {
+		let engine = self.engine.clone();
+		let serial = self.serial.clone().unwrap_or_default();
+		Button::new("os-updates")
+			.label(t!("hs.updates"))
+			.outline()
+			.small()
+			.dropdown_caret(true)
+			.tooltip(t!("hs.updates_hint"))
+			.dropdown_menu(move |mut menu: PopupMenu, _, _| {
+				for (block, label, title, text) in [
+					(
+						true,
+						t!("hs.updates_off"),
+						t!("hs.updates_off_title"),
+						t!("hs.updates_off_text"),
+					),
+					(
+						false,
+						t!("hs.updates_on"),
+						t!("hs.updates_on_title"),
+						t!("hs.updates_on_text"),
+					),
+				] {
+					let engine = engine.clone();
+					let serial = serial.clone();
+					let (label, title, text) =
+						(label.into_owned(), title.into_owned(), text.into_owned());
+					menu = menu.item(PopupMenuItem::new(label.clone()).on_click(
+						move |_, window, cx| {
+							confirm(
+								&engine,
+								Confirm {
+									title: title.clone(),
+									text: text.clone(),
+									ok: label.clone(),
+									danger: block,
+								},
+								Command::SetBlocked {
+									serial: serial.clone(),
+									what: Blockable::OsUpdates,
+									blocked: block,
+								},
+								window,
+								cx,
+							);
 						},
 					));
 				}

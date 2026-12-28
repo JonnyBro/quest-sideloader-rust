@@ -540,9 +540,9 @@ eng.app_unblocked:
   ru: "%{package} снова включен"
   uk: "%{package} знову ввімкнено"
 eng.block_failed:
-  en: "the headset didn't switch %{package}; this firmware may protect it (%{error})"
-  ru: "шлем не переключил %{package}; возможно, эта прошивка его защищает (%{error})"
-  uk: "шолом не перемкнув %{package}; можливо, ця прошивка його захищає (%{error})"
+  en: "couldn't switch %{package}: %{error}"
+  ru: "не удалось переключить %{package}: %{error}"
+  uk: "не вдалося перемкнути %{package}: %{error}"
 eng.proximity_off:
   en: "Proximity sensor is off: the display stays on when the headset isn't worn, until you turn it back on or restart"
   ru: "Датчик приближения выключен: экран не гаснет, когда шлем снят, пока датчик не включить обратно или не перезагрузить шлем"
@@ -959,6 +959,10 @@ adb.updates_need_root:
   en: "only root can turn OS updates off"
   ru: "обновления ОС отключает только root"
   uk: "оновлення ОС вимикає лише root"
+adb.block_refused:
+  en: "the headset refused, this firmware may protect the app (%{detail})"
+  ru: "шлем отказал, возможно, эта прошивка защищает приложение (%{detail})"
+  uk: "шолом відмовив, можливо, ця прошивка захищає застосунок (%{detail})"
 adb.name_taken:
   en: "%{name} already exists in this folder"
   ru: "%{name} уже есть в этой папке"

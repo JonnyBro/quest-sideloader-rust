@@ -56,7 +56,6 @@ pub struct DeviceDetails {
 	pub texture_size: Option<String>,
 	pub foveation: Option<String>,
 	/// `None` when the list of disabled apps couldn't be read.
-	pub updates_blocked: Option<bool>,
 	pub store_blocked: Option<bool>,
 	/// USB is in file transfer mode; `None` when the firmware doesn't say.
 	pub mtp: Option<bool>,
@@ -592,9 +591,10 @@ impl Device {
 			let reason = [out.stderr.trim(), out.stdout.trim()]
 				.into_iter()
 				.find(|s| !s.is_empty())
-				.unwrap_or_default()
-				.to_owned();
-			return Err(AdbError::Server(reason));
+				.unwrap_or("-");
+			return Err(AdbError::Server(
+				t!("adb.block_refused", detail = reason).into_owned(),
+			));
 		}
 		Ok(false)
 	}
@@ -785,11 +785,6 @@ impl Device {
 		} else {
 			None
 		};
-		let blocked = |what: Blockable| {
-			disabled
-				.as_deref()
-				.map(|list| is_listed(list, what.package()))
-		};
 		let battery = battery.ok().map(|b| b.stdout);
 		let (memory_total, memory_available) = memory
 			.ok()
@@ -816,8 +811,9 @@ impl Device {
 				.filter(|(w, h)| w != "0" && h != "0")
 				.map(|(w, h)| format!("{w}x{h}")),
 			foveation: prop(Tweak::Foveation.property()),
-			updates_blocked: blocked(Blockable::OsUpdates),
-			store_blocked: blocked(Blockable::Store),
+			store_blocked: disabled
+				.as_deref()
+				.map(|list| is_listed(list, Blockable::Store.package())),
 			mtp: usb
 				.ok()
 				.filter(|u| u.success())

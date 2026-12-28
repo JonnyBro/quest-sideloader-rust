@@ -731,14 +731,34 @@ hs.mtp_hint:
   en: "Switches USB to MTP, so the headset's storage opens in the computer's file manager over the cable. adb keeps working; the USB connection resets for a moment."
   ru: "Переключает USB в режим MTP, чтобы хранилище шлема открылось в файловом менеджере компьютера по кабелю. adb продолжает работать; USB-соединение на секунду переподключится."
   uk: "Перемикає USB у режим MTP, щоб сховище шолома відкрилося у файловому менеджері комп'ютера через кабель. adb продовжує працювати; USB-з'єднання на секунду перепідключиться."
+hs.updates:
+  en: "OS updates"
+  ru: "Обновления ОС"
+  uk: "Оновлення ОС"
 hs.updates_off:
-  en: "Turn off OS updates"
-  ru: "Отключить обновления ОС"
-  uk: "Вимкнути оновлення ОС"
+  en: "Turn off"
+  ru: "Отключить"
+  uk: "Вимкнути"
 hs.updates_on:
-  en: "Turn on OS updates"
-  ru: "Включить обновления ОС"
-  uk: "Увімкнути оновлення ОС"
+  en: "Turn on"
+  ru: "Включить"
+  uk: "Увімкнути"
+hs.updates_off_title:
+  en: "Turn off OS updates?"
+  ru: "Отключить обновления ОС?"
+  uk: "Вимкнути оновлення ОС?"
+hs.updates_off_text:
+  en: "The headset stops downloading and installing new firmware until you turn updates back on. If a restart is needed, the app tells you."
+  ru: "Шлем перестанет скачивать и ставить новые прошивки, пока вы не включите обновления обратно. Если понадобится перезагрузка, программа об этом скажет."
+  uk: "Шолом перестане завантажувати та встановлювати нові прошивки, доки ви не ввімкнете оновлення назад. Якщо знадобиться перезавантаження, програма про це скаже."
+hs.updates_on_title:
+  en: "Turn on OS updates?"
+  ru: "Включить обновления ОС?"
+  uk: "Увімкнути оновлення ОС?"
+hs.updates_on_text:
+  en: "The headset can download and install new firmware by itself again. A new version may remove root."
+  ru: "Шлем снова сможет сам скачивать и ставить новые прошивки. С новой версией root может пропасть."
+  uk: "Шолом знову зможе сам завантажувати та встановлювати нові прошивки. З новою версією root може зникнути."
 hs.updates_hint:
   en: "Disables or enables com.oculus.updater, the app that downloads and installs headset firmware. Disabling needs root, and sometimes a restart; the app tells you if so."
   ru: "Отключает или включает com.oculus.updater, приложение, которое скачивает и ставит прошивки шлема. Для отключения нужен root, а иногда и перезагрузка, тогда программа об этом скажет."
